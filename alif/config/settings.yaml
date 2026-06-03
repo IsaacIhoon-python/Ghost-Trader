@@ -1,0 +1,21 @@
+app:
+  name: ALIF
+  environment: development
+
+trading:
+  symbol: XAUUSD
+  timeframe: M5
+  history_bars: 500
+
+atr:
+  period: 14
+
+swing:
+  length: 2
+
+database:
+  name: alif.db
+
+logging:
+  level: INFO
+  file: logs/alif.log
