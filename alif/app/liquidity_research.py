@@ -12,6 +12,7 @@ from engines.fvg_engine import FVGEngine
 from engines.fvg_lifecycle_engine import FVGLifecycleEngine
 from engines.order_block_engine import OrderBlockEngine
 from engines.order_block_lifecycle_engine import OrderBlockLifecycleEngine
+from engines.structure_freshness_engine import StructureFreshnessEngine
 from research.event_study import EventStudyConfig, EventStudyEngine
 from research.signal_selection import SignalSelectionConfig, select_independent_events
 from research.validation import ValidationConfig
@@ -44,6 +45,7 @@ class LiquidityResearchService:
         self.fvg_engine = FVGEngine()
         self.fvg_lifecycle_engine = FVGLifecycleEngine()
         self.confluence_engine = ConfluenceEngine()
+        self.structure_freshness_engine = StructureFreshnessEngine()
         event_config = dict(config.get("event_study", {}))
         event_config.setdefault("atr_period", self.atr_period)
         self.event_study = EventStudyEngine(EventStudyConfig(**event_config))
@@ -134,7 +136,20 @@ class LiquidityResearchService:
             item.fair_value_gap for item in gap_lifecycles if item.status is FairValueGapStatus.ACTIVE
         ]
         zones = self.confluence_engine.find(active_blocks, active_gaps)
-        return self.market_structure_renderer.render(block_lifecycles, gap_lifecycles, zones)
+        block_freshness = [
+            self.structure_freshness_engine.assess(block.order_block_id, "ORDER_BLOCK", block.confirmed_at, state.as_of)
+            for block in active_blocks
+        ]
+        gap_freshness = [
+            self.structure_freshness_engine.assess(gap.fvg_id, "FVG", gap.formed_at, state.as_of) for gap in active_gaps
+        ]
+        zone_freshness = [
+            self.structure_freshness_engine.assess(zone.zone_id, "CONFLUENCE", zone.first_confirmed_at, state.as_of)
+            for zone in zones
+        ]
+        return self.market_structure_renderer.render(
+            block_lifecycles, gap_lifecycles, zones, block_freshness, gap_freshness, zone_freshness
+        )
 
     def _strategy_payload(self, symbol: str, timeframe: str) -> dict:
         """Only settings that change a trade decision belong in the forward lock."""
