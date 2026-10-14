@@ -68,6 +68,12 @@ class OrderBlockStatus(Enum):
     INVALIDATED = "INVALIDATED"
 
 
+class FairValueGapStatus(Enum):
+    ACTIVE = "ACTIVE"
+    PARTIALLY_FILLED = "PARTIALLY_FILLED"
+    FILLED = "FILLED"
+
+
 class StructureType(Enum):
     THREE_CANDLE_BOS = "THREE_CANDLE_BOS"
     MSS = "MSS"
