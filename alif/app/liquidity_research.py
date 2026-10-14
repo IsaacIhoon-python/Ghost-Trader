@@ -170,6 +170,16 @@ class LiquidityResearchService:
                 created_at=datetime(2026, 10, 15, tzinfo=timezone.utc),
             )
         )
+        self.experiment_registry.ensure_draft(
+            ResearchExperiment(
+                experiment_id="xauusd-m5-timezone-aware-sessions-v1",
+                version="v1",
+                strategy_family="TIMEZONE_AWARE_SESSION_FILTER",
+                description="DST-aware London and New York session classification; disabled pending a separate design and lock.",
+                status=ResearchExperimentStatus.DRAFT,
+                created_at=datetime(2026, 10, 15, tzinfo=timezone.utc),
+            )
+        )
 
     def _snapshot(self, state, liquidity_report, setups, events, trades, validation, health) -> ResearchSnapshot:
         holdout = chronological_time_holdout(state.candles, trades, self.backtester.config.initial_balance, validation)
