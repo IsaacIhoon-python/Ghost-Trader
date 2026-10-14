@@ -7,6 +7,11 @@ from research.backtester import BacktestConfig, EventDrivenBacktester
 from engines.liquidity_engine import LiquidityConfig, LiquidityEngine
 from engines.market_state_engine import MarketStateEngine
 from engines.crt_engine import CRTConfig, CRTEngine
+from engines.confluence_engine import ConfluenceEngine
+from engines.fvg_engine import FVGEngine
+from engines.fvg_lifecycle_engine import FVGLifecycleEngine
+from engines.order_block_engine import OrderBlockEngine
+from engines.order_block_lifecycle_engine import OrderBlockLifecycleEngine
 from research.event_study import EventStudyConfig, EventStudyEngine
 from research.signal_selection import SignalSelectionConfig, select_independent_events
 from research.validation import ValidationConfig
@@ -18,6 +23,8 @@ from reports.crt_report import CRTSetupReport
 from reports.backtest_report import BacktestReport
 from reports.event_study_report import EventStudyReport
 from reports.liquidity_report import RankedLiquidityReport
+from reports.market_structure_report import MarketStructureReport
+from domain.enums import FairValueGapStatus, OrderBlockStatus
 
 
 class LiquidityResearchService:
@@ -32,6 +39,11 @@ class LiquidityResearchService:
         self.liquidity_config = LiquidityConfig(**liquidity)
         self.liquidity_engine = LiquidityEngine(self.liquidity_config)
         self.crt_engine = CRTEngine(CRTConfig(**config.get("crt", {})))
+        self.order_block_engine = OrderBlockEngine()
+        self.order_block_lifecycle_engine = OrderBlockLifecycleEngine()
+        self.fvg_engine = FVGEngine()
+        self.fvg_lifecycle_engine = FVGLifecycleEngine()
+        self.confluence_engine = ConfluenceEngine()
         event_config = dict(config.get("event_study", {}))
         event_config.setdefault("atr_period", self.atr_period)
         self.event_study = EventStudyEngine(EventStudyConfig(**event_config))
@@ -55,6 +67,7 @@ class LiquidityResearchService:
         self.crt_renderer = CRTSetupReport()
         self.event_renderer = EventStudyReport()
         self.backtest_renderer = BacktestReport()
+        self.market_structure_renderer = MarketStructureReport()
 
     def analyze(
         self, symbol: str, timeframe: str, candles: Sequence[Candle], contract: ContractSpec | None = None
@@ -73,6 +86,7 @@ class LiquidityResearchService:
         validation = replace(self.validation, oos_start_at=experiment_lock.oos_start_at)
         liquidity_report = self.liquidity_engine.build(state)
         setups = self.crt_engine.detect(state)
+        structure_report = self._market_structure_report(state)
         events = self.event_study.analyze(state, liquidity_report.levels)
         backtest_events = self.backtest_event_study.analyze(state, liquidity_report.levels)
         selected_events = select_independent_events(
@@ -94,8 +108,33 @@ class LiquidityResearchService:
                 validation,
             )
         return "\n\n".join(
-            (self.renderer.render(liquidity_report), self.crt_renderer.render(setups), self.event_renderer.render(events), backtest)
+            (
+                self.renderer.render(liquidity_report),
+                structure_report,
+                self.crt_renderer.render(setups),
+                self.event_renderer.render(events),
+                backtest,
+            )
         )
+
+    def _market_structure_report(self, state) -> str:
+        atr_values = self.state_engine.atr_engine.wilder_values(list(state.candles), period=self.atr_period)
+        order_blocks = self.order_block_engine.detect(
+            state.candles, tuple(value or 0.0 for value in atr_values)
+        )
+        fair_value_gaps = [
+            gap for index in range(2, len(state.candles)) if (gap := self.fvg_engine.at(state.candles, index)) is not None
+        ]
+        block_lifecycles = self.order_block_lifecycle_engine.evaluate(order_blocks, state.candles)
+        gap_lifecycles = self.fvg_lifecycle_engine.evaluate(fair_value_gaps, state.candles)
+        active_blocks = [
+            item.order_block for item in block_lifecycles if item.status is OrderBlockStatus.ACTIVE
+        ]
+        active_gaps = [
+            item.fair_value_gap for item in gap_lifecycles if item.status is FairValueGapStatus.ACTIVE
+        ]
+        zones = self.confluence_engine.find(active_blocks, active_gaps)
+        return self.market_structure_renderer.render(block_lifecycles, gap_lifecycles, zones)
 
     def _strategy_payload(self, symbol: str, timeframe: str) -> dict:
         """Only settings that change a trade decision belong in the forward lock."""
