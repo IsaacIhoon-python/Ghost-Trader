@@ -1,6 +1,8 @@
 from app.bootstrap import Bootstrap
 from app.liquidity_research import LiquidityResearchService
+from engines.market_data_health_engine import MarketDataHealthEngine
 from infrastructure.mt5.connector import MT5Connector
+from reports.market_data_health_report import MarketDataHealthReport
 
 
 def main():
@@ -23,6 +25,9 @@ def main():
         contract = connector.get_contract_spec(symbol)
 
         service = LiquidityResearchService(bootstrap.database.connection, config)
+        health = MarketDataHealthEngine().assess(symbol, timeframe, tuple(candles))
+        print(MarketDataHealthReport().render(health))
+        print()
         print(service.analyze(symbol, timeframe, candles, contract))
     finally:
         if connector:
