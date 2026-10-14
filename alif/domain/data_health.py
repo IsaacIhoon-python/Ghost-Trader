@@ -1,5 +1,12 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import Enum
+
+
+class DataGapKind(Enum):
+    WEEKEND = "WEEKEND"
+    RECURRING = "RECURRING"
+    UNEXPECTED = "UNEXPECTED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -7,6 +14,7 @@ class CandleGap:
     after: datetime
     before: datetime
     missing_bars: int
+    kind: DataGapKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +32,10 @@ class MarketDataHealth:
     @property
     def continuity_ok(self) -> bool:
         return not self.gaps
+
+    @property
+    def unexpected_gap_count(self) -> int:
+        return sum(gap.kind is DataGapKind.UNEXPECTED for gap in self.gaps)
 
     @property
     def future_dated(self) -> bool:
