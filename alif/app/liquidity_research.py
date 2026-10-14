@@ -13,6 +13,7 @@ from engines.fvg_lifecycle_engine import FVGLifecycleEngine
 from engines.order_block_engine import OrderBlockEngine
 from engines.order_block_lifecycle_engine import OrderBlockLifecycleEngine
 from engines.structure_freshness_engine import StructureFreshnessEngine
+from engines.session_context_engine import SessionContextEngine
 from research.event_study import EventStudyConfig, EventStudyEngine
 from research.signal_selection import SignalSelectionConfig, select_independent_events
 from research.validation import ValidationConfig
@@ -25,6 +26,7 @@ from reports.backtest_report import BacktestReport
 from reports.event_study_report import EventStudyReport
 from reports.liquidity_report import RankedLiquidityReport
 from reports.market_structure_report import MarketStructureReport
+from reports.session_context_report import SessionContextReport
 from domain.enums import FairValueGapStatus, OrderBlockStatus
 
 
@@ -40,6 +42,7 @@ class LiquidityResearchService:
         self.liquidity_config = LiquidityConfig(**liquidity)
         self.liquidity_engine = LiquidityEngine(self.liquidity_config)
         self.crt_engine = CRTEngine(CRTConfig(**config.get("crt", {})))
+        self.session_context_engine = SessionContextEngine(self.crt_engine.config)
         self.order_block_engine = OrderBlockEngine()
         self.order_block_lifecycle_engine = OrderBlockLifecycleEngine()
         self.fvg_engine = FVGEngine()
@@ -70,6 +73,7 @@ class LiquidityResearchService:
         self.event_renderer = EventStudyReport()
         self.backtest_renderer = BacktestReport()
         self.market_structure_renderer = MarketStructureReport()
+        self.session_context_renderer = SessionContextReport()
 
     def analyze(
         self, symbol: str, timeframe: str, candles: Sequence[Candle], contract: ContractSpec | None = None
@@ -89,6 +93,7 @@ class LiquidityResearchService:
         liquidity_report = self.liquidity_engine.build(state)
         setups = self.crt_engine.detect(state)
         structure_report = self._market_structure_report(state)
+        session_context_report = self.session_context_renderer.render(self.session_context_engine.assess(state.as_of))
         events = self.event_study.analyze(state, liquidity_report.levels)
         backtest_events = self.backtest_event_study.analyze(state, liquidity_report.levels)
         selected_events = select_independent_events(
@@ -113,6 +118,7 @@ class LiquidityResearchService:
             (
                 self.renderer.render(liquidity_report),
                 structure_report,
+                session_context_report,
                 self.crt_renderer.render(setups),
                 self.event_renderer.render(events),
                 backtest,
