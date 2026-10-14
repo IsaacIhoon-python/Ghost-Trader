@@ -28,7 +28,7 @@ def main():
         health = MarketDataHealthEngine().assess(symbol, timeframe, tuple(candles))
         print(MarketDataHealthReport().render(health))
         print()
-        print(service.analyze(symbol, timeframe, candles, contract))
+        print(service.analyze(symbol, timeframe, candles, contract, health))
     finally:
         if connector:
             connector.shutdown()

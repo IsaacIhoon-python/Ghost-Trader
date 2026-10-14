@@ -177,6 +177,31 @@ class Database:
             """
         )
 
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS research_snapshots (
+                snapshot_id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                as_of TEXT NOT NULL,
+                input_started_at TEXT NOT NULL,
+                input_candle_count INTEGER NOT NULL,
+                data_fresh INTEGER NOT NULL,
+                data_gap_count INTEGER NOT NULL,
+                liquidity_level_count INTEGER NOT NULL,
+                crt_setup_count INTEGER NOT NULL,
+                event_count INTEGER NOT NULL,
+                oos_closed_trades INTEGER,
+                oos_expectancy REAL,
+                validation_passed INTEGER,
+                captured_at TEXT NOT NULL
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_research_snapshots_latest ON research_snapshots(symbol, timeframe, as_of DESC)"
+        )
+
         self.connection.commit()
 
     def close(self):

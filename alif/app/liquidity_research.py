@@ -1,5 +1,7 @@
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import datetime, timezone
+from hashlib import sha256
 
 from domain.candle import Candle
 from domain.trade import ContractSpec
@@ -21,13 +23,18 @@ from repositories.crt_repository import CRTRepository
 from repositories.liquidity_event_repository import LiquidityEventRepository
 from repositories.liquidity_repository import LiquidityRepository
 from repositories.experiment_repository import ExperimentRepository
+from repositories.research_snapshot_repository import ResearchSnapshotRepository
 from reports.crt_report import CRTSetupReport
 from reports.backtest_report import BacktestReport
 from reports.event_study_report import EventStudyReport
 from reports.liquidity_report import RankedLiquidityReport
 from reports.market_structure_report import MarketStructureReport
 from reports.session_context_report import SessionContextReport
+from reports.research_snapshot_report import ResearchSnapshotReport
 from domain.enums import FairValueGapStatus, OrderBlockStatus
+from domain.research_snapshot import ResearchSnapshot
+from domain.data_health import MarketDataHealth
+from research.validation import chronological_time_holdout
 
 
 class LiquidityResearchService:
@@ -68,15 +75,22 @@ class LiquidityResearchService:
         self.crt_repository = CRTRepository(connection)
         self.event_repository = LiquidityEventRepository(connection)
         self.experiment_repository = ExperimentRepository(connection)
+        self.snapshot_repository = ResearchSnapshotRepository(connection)
         self.renderer = RankedLiquidityReport()
         self.crt_renderer = CRTSetupReport()
         self.event_renderer = EventStudyReport()
         self.backtest_renderer = BacktestReport()
         self.market_structure_renderer = MarketStructureReport()
         self.session_context_renderer = SessionContextReport()
+        self.snapshot_renderer = ResearchSnapshotReport()
 
     def analyze(
-        self, symbol: str, timeframe: str, candles: Sequence[Candle], contract: ContractSpec | None = None
+        self,
+        symbol: str,
+        timeframe: str,
+        candles: Sequence[Candle],
+        contract: ContractSpec | None = None,
+        health: MarketDataHealth | None = None,
     ) -> str:
         state = self.state_engine.build(
             symbol=symbol,
@@ -103,6 +117,7 @@ class LiquidityResearchService:
         self.crt_repository.save_many(setups)
         self.event_repository.save_many(events)
         backtest = "BACKTEST\n" + "=" * 86 + "\nContract details unavailable; backtest not run."
+        trades = []
         if contract is not None:
             trades = self.backtester.run(state.candles, selected_events, contract)
             backtest = self.backtest_renderer.render(
@@ -114,6 +129,10 @@ class LiquidityResearchService:
                 state.candles,
                 validation,
             )
+        snapshot = self._snapshot(
+            state, liquidity_report, setups, events, trades, validation, health
+        )
+        self.snapshot_repository.save(snapshot)
         return "\n\n".join(
             (
                 self.renderer.render(liquidity_report),
@@ -122,7 +141,29 @@ class LiquidityResearchService:
                 self.crt_renderer.render(setups),
                 self.event_renderer.render(events),
                 backtest,
+                self.snapshot_renderer.render(snapshot),
             )
+        )
+
+    def _snapshot(self, state, liquidity_report, setups, events, trades, validation, health) -> ResearchSnapshot:
+        holdout = chronological_time_holdout(state.candles, trades, self.backtester.config.initial_balance, validation)
+        raw = "|".join((state.symbol, state.timeframe, state.as_of.isoformat(), str(len(state.candles))))
+        return ResearchSnapshot(
+            snapshot_id=sha256(raw.encode("utf-8")).hexdigest()[:24],
+            symbol=state.symbol,
+            timeframe=state.timeframe,
+            as_of=state.as_of,
+            input_started_at=state.candles[0].timestamp,
+            input_candle_count=len(state.candles),
+            data_fresh=False if health is None else health.fresh,
+            data_gap_count=0 if health is None else len(health.gaps),
+            liquidity_level_count=len(liquidity_report.levels),
+            crt_setup_count=len(setups),
+            event_count=len(events),
+            oos_closed_trades=None if holdout is None else holdout.out_of_sample.closed_trades,
+            oos_expectancy=None if holdout is None else holdout.out_of_sample.expectancy,
+            validation_passed=None if holdout is None else holdout.passed,
+            captured_at=datetime.now(timezone.utc),
         )
 
     def _market_structure_report(self, state) -> str:
