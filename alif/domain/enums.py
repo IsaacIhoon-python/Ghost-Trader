@@ -62,6 +62,12 @@ class CRTSetupStatus(Enum):
     EXPIRED = "EXPIRED"
 
 
+class OrderBlockStatus(Enum):
+    ACTIVE = "ACTIVE"
+    MITIGATED = "MITIGATED"
+    INVALIDATED = "INVALIDATED"
+
+
 class StructureType(Enum):
     THREE_CANDLE_BOS = "THREE_CANDLE_BOS"
     MSS = "MSS"

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from domain.enums import TradeDirection
+from domain.enums import OrderBlockStatus, TradeDirection
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,3 +24,12 @@ class OrderBlock:
     @property
     def midpoint(self) -> float:
         return (self.lower + self.upper) / 2
+
+
+@dataclass(frozen=True, slots=True)
+class OrderBlockLifecycle:
+    """The state of an order block as of a completed-candle snapshot."""
+
+    order_block: OrderBlock
+    status: OrderBlockStatus
+    status_at: datetime | None

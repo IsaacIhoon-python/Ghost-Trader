@@ -3,8 +3,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from domain.candle import Candle
-from domain.enums import TradeDirection
+from domain.enums import OrderBlockStatus, TradeDirection
 from engines.order_block_engine import OrderBlockEngine
+from engines.order_block_lifecycle_engine import OrderBlockLifecycleEngine
 
 
 def candle(index: int, open_: float, high: float, low: float, close: float) -> Candle:
@@ -58,3 +59,35 @@ def test_bearish_order_block_is_detected_symmetrically_and_ids_are_stable() -> N
 def test_rejects_misaligned_atr_series() -> None:
     with pytest.raises(ValueError, match="same length"):
         OrderBlockEngine().detect((candle(0, 1, 1, 1, 1),), ())
+
+
+def test_lifecycle_marks_first_revisit_as_mitigated_without_using_confirmation_candle() -> None:
+    candles = (
+        candle(0, 100, 101, 99, 100),
+        candle(1, 100, 101, 97, 98),
+        candle(2, 98, 100, 97, 99),
+        candle(3, 99, 105, 99, 104),
+        candle(4, 104, 106, 100, 105),
+    )
+    block = OrderBlockEngine().detect(candles[:4], (1.0, 1.0, 1.0, 1.0), lookback_bars=3)[0]
+
+    lifecycle = OrderBlockLifecycleEngine().evaluate([block], candles)[0]
+
+    assert lifecycle.status is OrderBlockStatus.MITIGATED
+    assert lifecycle.status_at == candles[4].timestamp
+
+
+def test_lifecycle_prioritizes_invalidation_when_one_candle_crosses_the_whole_zone() -> None:
+    candles = (
+        candle(0, 100, 101, 99, 100),
+        candle(1, 100, 101, 97, 98),
+        candle(2, 98, 100, 97, 99),
+        candle(3, 99, 105, 99, 104),
+        candle(4, 104, 106, 96, 97),
+    )
+    block = OrderBlockEngine().detect(candles[:4], (1.0, 1.0, 1.0, 1.0), lookback_bars=3)[0]
+
+    lifecycle = OrderBlockLifecycleEngine().evaluate([block], candles)[0]
+
+    assert lifecycle.status is OrderBlockStatus.INVALIDATED
+    assert lifecycle.status_at == candles[4].timestamp
