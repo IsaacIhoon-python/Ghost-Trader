@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 @dataclass(slots=True)
@@ -13,6 +13,19 @@ class Candle:
 
     volume: float = 0.0
     spread: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Keep all research inputs on one unambiguous UTC timeline."""
+        if self.timestamp.tzinfo is None:
+            raise ValueError("Candle timestamps must be timezone-aware UTC datetimes.")
+
+        self.timestamp = self.timestamp.astimezone(timezone.utc)
+
+        if self.high < max(self.open, self.close) or self.low > min(self.open, self.close):
+            raise ValueError("Candle OHLC values are inconsistent.")
+
+        if self.high < self.low:
+            raise ValueError("Candle high cannot be below its low.")
 
     @property
     def body_size(self) -> float:

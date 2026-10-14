@@ -12,6 +12,7 @@ class Database:
         self.connection = sqlite3.connect(
             self.db_name
         )
+        self.connection.row_factory = sqlite3.Row
 
         return self.connection
 
@@ -38,12 +39,140 @@ class Database:
             """
             CREATE TABLE IF NOT EXISTS swings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                swing_id TEXT,
                 timestamp TEXT NOT NULL,
+                confirmed_at TEXT,
                 price REAL NOT NULL,
                 swing_type TEXT NOT NULL,
                 classification TEXT NOT NULL,
                 strength REAL NOT NULL,
                 session TEXT NOT NULL
+            )
+            """
+        )
+
+        # Existing Sprint 1 databases lack the two fields required for stable,
+        # idempotent research records. SQLite only permits additive migrations.
+        swing_columns = {row[1] for row in cursor.execute("PRAGMA table_info(swings)")}
+        if "swing_id" not in swing_columns:
+            cursor.execute("ALTER TABLE swings ADD COLUMN swing_id TEXT")
+        if "confirmed_at" not in swing_columns:
+            cursor.execute("ALTER TABLE swings ADD COLUMN confirmed_at TEXT")
+        cursor.execute("UPDATE swings SET swing_id = 'legacy-' || id WHERE swing_id IS NULL")
+        cursor.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_swings_swing_id ON swings(swing_id)"
+        )
+
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS liquidity_levels (
+                liquidity_id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                liquidity_type TEXT NOT NULL,
+                price REAL NOT NULL,
+                created_at TEXT NOT NULL,
+                source_swing_ids TEXT NOT NULL,
+                strength REAL NOT NULL,
+                freshness_factor REAL NOT NULL,
+                cluster_strength REAL NOT NULL,
+                liquidity_score REAL NOT NULL,
+                cluster_id TEXT,
+                is_active INTEGER NOT NULL
+            )
+            """
+        )
+
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS liquidity_clusters (
+                cluster_id TEXT PRIMARY KEY,
+                side TEXT NOT NULL,
+                price REAL NOT NULL,
+                created_at TEXT NOT NULL,
+                member_ids TEXT NOT NULL,
+                atr REAL NOT NULL,
+                normalized_width REAL NOT NULL,
+                cluster_strength REAL NOT NULL
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_liquidity_rank ON liquidity_levels(liquidity_score DESC)"
+        )
+
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS crt_setups (
+                setup_id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                direction TEXT NOT NULL,
+                status TEXT NOT NULL,
+                daily_started_at TEXT NOT NULL,
+                daily_ended_at TEXT NOT NULL,
+                daily_high REAL NOT NULL,
+                daily_low REAL NOT NULL,
+                london_started_at TEXT NOT NULL,
+                london_ended_at TEXT NOT NULL,
+                london_high REAL NOT NULL,
+                london_low REAL NOT NULL,
+                sweep_at TEXT NOT NULL,
+                sweep_price REAL NOT NULL,
+                structure_at TEXT NOT NULL,
+                structure_type TEXT NOT NULL,
+                fvg_lower REAL NOT NULL,
+                fvg_upper REAL NOT NULL,
+                entry_price REAL NOT NULL,
+                stop_loss REAL NOT NULL,
+                target_price REAL NOT NULL,
+                detected_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                invalidated_at TEXT
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_crt_setups_status ON crt_setups(status, detected_at DESC)"
+        )
+
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS liquidity_events (
+                event_id TEXT PRIMARY KEY,
+                liquidity_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                direction TEXT NOT NULL,
+                touched_at TEXT NOT NULL,
+                taken_at TEXT NOT NULL,
+                swept_at TEXT NOT NULL,
+                first_known_at TEXT NOT NULL,
+                entry_price REAL NOT NULL,
+                stop_price REAL NOT NULL,
+                target_price REAL NOT NULL,
+                structure_at TEXT,
+                structure_type TEXT,
+                outcome_status TEXT NOT NULL,
+                observed_until TEXT NOT NULL,
+                mfe REAL NOT NULL,
+                mae REAL NOT NULL,
+                time_to_target_seconds REAL,
+                time_to_invalidation_seconds REAL,
+                path_type TEXT
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_liquidity_events_outcome ON liquidity_events(outcome_status, swept_at DESC)"
+        )
+
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS experiment_locks (
+                experiment_id TEXT PRIMARY KEY,
+                config_hash TEXT NOT NULL,
+                oos_start_at TEXT NOT NULL
             )
             """
         )

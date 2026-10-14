@@ -6,7 +6,6 @@ from repositories.swing_repository import SwingRepository
 from engines.atr_engine import ATREngine
 from engines.swing_engine import SwingEngine
 
-from domain.enums import Session
 
 
 def main():
@@ -34,7 +33,8 @@ def main():
     swings = swing_engine.detect(
         candles=candles,
         atr=atr_result.value,
-        session=Session.NEW_YORK
+        symbol="XAUUSD",
+        timeframe="M5"
     )
 
     repository = SwingRepository(connection)

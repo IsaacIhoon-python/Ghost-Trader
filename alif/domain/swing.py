@@ -10,7 +10,12 @@ from domain.enums import (
 
 @dataclass(slots=True)
 class SwingPoint:
+
+    swing_id: str
+
     timestamp: datetime
+
+    confirmed_at: datetime
 
     price: float
 

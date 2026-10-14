@@ -49,3 +49,26 @@ class PathType(Enum):
     DOUBLE_SWEEP = "DOUBLE_SWEEP"
     FAILED_MSS = "FAILED_MSS"
     FULL_REVERSAL = "FULL_REVERSAL"
+
+
+class TradeDirection(Enum):
+    LONG = "LONG"
+    SHORT = "SHORT"
+
+
+class CRTSetupStatus(Enum):
+    READY = "READY"
+    INVALIDATED = "INVALIDATED"
+    EXPIRED = "EXPIRED"
+
+
+class StructureType(Enum):
+    THREE_CANDLE_BOS = "THREE_CANDLE_BOS"
+    MSS = "MSS"
+
+
+class EventOutcomeStatus(Enum):
+    TARGET = "TARGET"
+    INVALIDATED = "INVALIDATED"
+    AMBIGUOUS = "AMBIGUOUS"
+    OPEN = "OPEN"

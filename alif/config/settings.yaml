@@ -2,16 +2,82 @@ app:
   name: ALIF
   environment: development
 
+strategy_version: xauusd-m5-swing-sweep-v1
+
 trading:
   symbol: XAUUSD
   timeframe: M5
   history_bars: 500
+  research_history_bars: 10000
+
+mt5:
+  terminal_path: C:/Program Files/Deriv SVG MT5 Terminal/terminal64.exe
 
 atr:
   period: 14
 
 swing:
   length: 2
+
+liquidity:
+  equal_tolerance_atr: 0.15
+  cluster_distance_atr: 0.25
+  freshness_half_life_hours: 168
+  daily_lookback_days: 5
+  weekly_lookback_weeks: 8
+  strength_weight: 0.40
+  freshness_weight: 0.35
+  cluster_weight: 0.25
+
+crt:
+  daily_timezone: America/New_York
+  london_timezone: Europe/London
+  new_york_timezone: America/New_York
+  london_reference_hour: 8
+  ny_manipulation_start_hour: 8
+  ny_manipulation_end_hour: 11
+  displacement_atr: 0.75
+  stop_buffer_atr: 0.10
+  expiry_bars: 24
+  bar_minutes: 5
+
+event_study:
+  outcome_bars: 60
+  stop_buffer_atr: 0.10
+  target_r_multiple: 1.0
+  displacement_atr: 0.75
+  immediate_bars: 3
+
+validation:
+  experiment_id: xauusd-m5-liquidity-v1
+  oos_fraction: 0.30
+  min_oos_closed_trades: 30
+  min_oos_expectancy: 0.0
+
+signal_selection:
+  # Causal strength + freshness score. Cluster score is report-only until a
+  # rolling cluster snapshot is implemented.
+  min_liquidity_score: 0.50
+  require_structure: true
+  allowed_sessions:
+    - LONDON
+    - OVERLAP
+    - NEW_YORK
+  # Equal levels remain in the research map, but are excluded from validation
+  # until their ATR tolerance is generated as a rolling historical snapshot.
+  allowed_liquidity_types:
+    - SWING_HIGH
+    - SWING_LOW
+
+backtest:
+  initial_balance: 10000
+  volume: 0.01
+  slippage_points: 1.0
+  commission_per_lot_round_trip: 0.0
+  max_open_positions: 1
+  bootstrap_samples: 500
+  monte_carlo_runs: 500
+  hypotheses: 1
 
 database:
   name: alif.db

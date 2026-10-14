@@ -14,17 +14,27 @@ class SwingRepository:
                 """
                 INSERT INTO swings
                 (
+                    swing_id,
                     timestamp,
+                    confirmed_at,
                     price,
                     swing_type,
                     classification,
                     strength,
                     session
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(swing_id) DO UPDATE SET
+                    confirmed_at = excluded.confirmed_at,
+                    price = excluded.price,
+                    classification = excluded.classification,
+                    strength = excluded.strength,
+                    session = excluded.session
                 """,
                 (
+                    swing.swing_id,
                     swing.timestamp.isoformat(),
+                    swing.confirmed_at.isoformat(),
                     swing.price,
                     swing.swing_type.value,
                     swing.classification.value,
