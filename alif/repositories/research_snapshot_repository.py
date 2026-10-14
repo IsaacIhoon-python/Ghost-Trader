@@ -30,6 +30,15 @@ class ResearchSnapshotRepository:
         ).fetchone()
         return None if row is None else self._from_row(row)
 
+    def latest_before(self, snapshot: ResearchSnapshot) -> ResearchSnapshot | None:
+        row = self.connection.execute(
+            """SELECT * FROM research_snapshots
+               WHERE symbol = ? AND timeframe = ? AND as_of < ?
+               ORDER BY as_of DESC, snapshot_id DESC LIMIT 1""",
+            (snapshot.symbol, snapshot.timeframe, snapshot.as_of.isoformat()),
+        ).fetchone()
+        return None if row is None else self._from_row(row)
+
     @staticmethod
     def _row(snapshot: ResearchSnapshot) -> tuple:
         return (

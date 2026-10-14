@@ -31,10 +31,12 @@ from reports.liquidity_report import RankedLiquidityReport
 from reports.market_structure_report import MarketStructureReport
 from reports.session_context_report import SessionContextReport
 from reports.research_snapshot_report import ResearchSnapshotReport
+from reports.snapshot_comparison_report import SnapshotComparisonReport
 from domain.enums import FairValueGapStatus, OrderBlockStatus
 from domain.research_snapshot import ResearchSnapshot
 from domain.data_health import MarketDataHealth
 from research.validation import chronological_time_holdout
+from research.snapshot_comparison import compare_snapshots
 
 
 class LiquidityResearchService:
@@ -83,6 +85,7 @@ class LiquidityResearchService:
         self.market_structure_renderer = MarketStructureReport()
         self.session_context_renderer = SessionContextReport()
         self.snapshot_renderer = ResearchSnapshotReport()
+        self.snapshot_comparison_renderer = SnapshotComparisonReport()
 
     def analyze(
         self,
@@ -133,6 +136,8 @@ class LiquidityResearchService:
             state, liquidity_report, setups, events, trades, validation, health
         )
         self.snapshot_repository.save(snapshot)
+        previous_snapshot = self.snapshot_repository.latest_before(snapshot)
+        snapshot_comparison = None if previous_snapshot is None else compare_snapshots(previous_snapshot, snapshot)
         return "\n\n".join(
             (
                 self.renderer.render(liquidity_report),
@@ -142,6 +147,7 @@ class LiquidityResearchService:
                 self.event_renderer.render(events),
                 backtest,
                 self.snapshot_renderer.render(snapshot),
+                self.snapshot_comparison_renderer.render(snapshot_comparison),
             )
         )
 
