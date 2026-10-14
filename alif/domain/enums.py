@@ -74,6 +74,12 @@ class FairValueGapStatus(Enum):
     FILLED = "FILLED"
 
 
+class ResearchExperimentStatus(Enum):
+    DRAFT = "DRAFT"
+    LOCKED = "LOCKED"
+    RETIRED = "RETIRED"
+
+
 class StructureType(Enum):
     THREE_CANDLE_BOS = "THREE_CANDLE_BOS"
     MSS = "MSS"

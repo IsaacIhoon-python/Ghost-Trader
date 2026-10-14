@@ -202,6 +202,19 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_research_snapshots_latest ON research_snapshots(symbol, timeframe, as_of DESC)"
         )
 
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS research_experiments (
+                experiment_id TEXT PRIMARY KEY,
+                version TEXT NOT NULL,
+                strategy_family TEXT NOT NULL,
+                description TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+
         self.connection.commit()
 
     def close(self):

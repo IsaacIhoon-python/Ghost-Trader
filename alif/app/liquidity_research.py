@@ -24,6 +24,7 @@ from repositories.liquidity_event_repository import LiquidityEventRepository
 from repositories.liquidity_repository import LiquidityRepository
 from repositories.experiment_repository import ExperimentRepository
 from repositories.research_snapshot_repository import ResearchSnapshotRepository
+from repositories.research_experiment_repository import ResearchExperimentRepository
 from reports.crt_report import CRTSetupReport
 from reports.backtest_report import BacktestReport
 from reports.event_study_report import EventStudyReport
@@ -32,11 +33,14 @@ from reports.market_structure_report import MarketStructureReport
 from reports.session_context_report import SessionContextReport
 from reports.research_snapshot_report import ResearchSnapshotReport
 from reports.snapshot_comparison_report import SnapshotComparisonReport
+from reports.research_experiment_report import ResearchExperimentReport
 from domain.enums import FairValueGapStatus, OrderBlockStatus
 from domain.research_snapshot import ResearchSnapshot
+from domain.research_experiment import ResearchExperiment
 from domain.data_health import MarketDataHealth
 from research.validation import chronological_time_holdout
 from research.snapshot_comparison import compare_snapshots
+from domain.enums import ResearchExperimentStatus
 
 
 class LiquidityResearchService:
@@ -78,6 +82,7 @@ class LiquidityResearchService:
         self.event_repository = LiquidityEventRepository(connection)
         self.experiment_repository = ExperimentRepository(connection)
         self.snapshot_repository = ResearchSnapshotRepository(connection)
+        self.experiment_registry = ResearchExperimentRepository(connection)
         self.renderer = RankedLiquidityReport()
         self.crt_renderer = CRTSetupReport()
         self.event_renderer = EventStudyReport()
@@ -86,6 +91,8 @@ class LiquidityResearchService:
         self.session_context_renderer = SessionContextReport()
         self.snapshot_renderer = ResearchSnapshotReport()
         self.snapshot_comparison_renderer = SnapshotComparisonReport()
+        self.experiment_registry_renderer = ResearchExperimentReport()
+        self._register_future_experiments()
 
     def analyze(
         self,
@@ -148,6 +155,19 @@ class LiquidityResearchService:
                 backtest,
                 self.snapshot_renderer.render(snapshot),
                 self.snapshot_comparison_renderer.render(snapshot_comparison),
+                self.experiment_registry_renderer.render(self.experiment_registry.list_all()),
+            )
+        )
+
+    def _register_future_experiments(self) -> None:
+        self.experiment_registry.ensure_draft(
+            ResearchExperiment(
+                experiment_id="xauusd-m5-fvg-ob-confluence-v1",
+                version="v1",
+                strategy_family="FVG_ORDER_BLOCK_CONFLUENCE",
+                description="Descriptive FVG and order-block overlap research; disabled pending a separate design and lock.",
+                status=ResearchExperimentStatus.DRAFT,
+                created_at=datetime(2026, 10, 15, tzinfo=timezone.utc),
             )
         )
 
