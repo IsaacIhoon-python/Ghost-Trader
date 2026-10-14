@@ -215,6 +215,22 @@ class Database:
             """
         )
 
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS account_profiles (
+                profile_id TEXT PRIMARY KEY,
+                account_login INTEGER NOT NULL,
+                server TEXT NOT NULL,
+                terminal_path TEXT NOT NULL,
+                allowed_symbols TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                authorization_started_at TEXT NOT NULL,
+                authorization_expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+
         self.connection.commit()
 
     def close(self):

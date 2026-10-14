@@ -25,6 +25,7 @@ from repositories.liquidity_repository import LiquidityRepository
 from repositories.experiment_repository import ExperimentRepository
 from repositories.research_snapshot_repository import ResearchSnapshotRepository
 from repositories.research_experiment_repository import ResearchExperimentRepository
+from repositories.account_profile_repository import AccountProfileRepository
 from reports.crt_report import CRTSetupReport
 from reports.backtest_report import BacktestReport
 from reports.event_study_report import EventStudyReport
@@ -34,6 +35,7 @@ from reports.session_context_report import SessionContextReport
 from reports.research_snapshot_report import ResearchSnapshotReport
 from reports.snapshot_comparison_report import SnapshotComparisonReport
 from reports.research_experiment_report import ResearchExperimentReport
+from reports.account_profile_report import AccountProfileReport
 from domain.enums import FairValueGapStatus, OrderBlockStatus
 from domain.research_snapshot import ResearchSnapshot
 from domain.research_experiment import ResearchExperiment
@@ -83,6 +85,7 @@ class LiquidityResearchService:
         self.experiment_repository = ExperimentRepository(connection)
         self.snapshot_repository = ResearchSnapshotRepository(connection)
         self.experiment_registry = ResearchExperimentRepository(connection)
+        self.account_profiles = AccountProfileRepository(connection)
         self.renderer = RankedLiquidityReport()
         self.crt_renderer = CRTSetupReport()
         self.event_renderer = EventStudyReport()
@@ -92,6 +95,7 @@ class LiquidityResearchService:
         self.snapshot_renderer = ResearchSnapshotReport()
         self.snapshot_comparison_renderer = SnapshotComparisonReport()
         self.experiment_registry_renderer = ResearchExperimentReport()
+        self.account_profile_renderer = AccountProfileReport()
         self._register_future_experiments()
 
     def analyze(
@@ -156,6 +160,7 @@ class LiquidityResearchService:
                 self.snapshot_renderer.render(snapshot),
                 self.snapshot_comparison_renderer.render(snapshot_comparison),
                 self.experiment_registry_renderer.render(self.experiment_registry.list_all()),
+                self.account_profile_renderer.render(self.account_profiles.list_all()),
             )
         )
 

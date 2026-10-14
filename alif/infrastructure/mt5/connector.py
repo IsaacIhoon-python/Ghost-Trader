@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import MetaTrader5 as mt5
 
 from domain.candle import Candle
+from domain.account_profile import AccountIdentity
 from domain.trade import ContractSpec
 
 
@@ -88,3 +89,9 @@ class MT5Connector:
             volume_step=info.volume_step,
             leverage=account.leverage,
         )
+
+    def get_account_identity(self) -> AccountIdentity:
+        account = mt5.account_info()
+        if account is None:
+            raise RuntimeError(f"MT5 could not load account identity: {mt5.last_error()}")
+        return AccountIdentity(login=int(account.login), server=str(account.server))
