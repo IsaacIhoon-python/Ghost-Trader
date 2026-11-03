@@ -82,6 +82,12 @@ backtest:
 database:
   name: alif.db
 
+# This is deliberately false.  The normal `python -m app.main` command never
+# imports or routes orders.  A future execution command must also prove that
+# the locked forward-OOS gate passed and obtain an immediate confirmation.
+execution:
+  enabled: false
+
 logging:
   level: INFO
   file: logs/alif.log
