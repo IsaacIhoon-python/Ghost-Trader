@@ -75,6 +75,64 @@ class MT5Connector:
 
         return candles
 
+    def get_available_historical_candles(
+        self,
+        symbol: str,
+        timeframe: str,
+        max_count: int,
+        page_size: int = 10_000,
+    ) -> list[Candle]:
+        """Read as much completed history as the MT5 terminal makes available.
+
+        MT5 terminals can reject one very large ``copy_rates_from_pos`` request,
+        even where the same history is available in smaller pages.  This method
+        never requests the forming bar and stops normally once the terminal has
+        no older page.  It does not use order, position, or account APIs.
+        """
+        if timeframe not in TIMEFRAME_MAP:
+            raise ValueError(f"Unsupported MT5 timeframe: {timeframe}")
+        if max_count < 1:
+            raise ValueError("max_count must be positive.")
+        if page_size < 1:
+            raise ValueError("page_size must be positive.")
+
+        rates_by_timestamp = {}
+        start_position = 1
+        while len(rates_by_timestamp) < max_count:
+            requested = min(page_size, max_count - len(rates_by_timestamp))
+            rates = mt5.copy_rates_from_pos(
+                symbol,
+                TIMEFRAME_MAP[timeframe],
+                start_position,
+                requested,
+            )
+            if rates is None or len(rates) == 0:
+                break
+            for rate in rates:
+                rates_by_timestamp[int(rate["time"])] = rate
+            returned = len(rates)
+            if returned < requested:
+                break
+            start_position += returned
+
+        if not rates_by_timestamp:
+            raise RuntimeError(
+                f"MT5 could not load {symbol} {timeframe} completed candles: {mt5.last_error()}"
+            )
+
+        return [
+            Candle(
+                timestamp=datetime.fromtimestamp(timestamp, tz=timezone.utc),
+                open=rate["open"],
+                high=rate["high"],
+                low=rate["low"],
+                close=rate["close"],
+                volume=rate["tick_volume"],
+                spread=rate["spread"],
+            )
+            for timestamp, rate in sorted(rates_by_timestamp.items())
+        ]
+
     def get_contract_spec(self, symbol: str) -> ContractSpec:
         info = mt5.symbol_info(symbol)
         account = mt5.account_info()

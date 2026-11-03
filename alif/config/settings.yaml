@@ -54,6 +54,14 @@ validation:
   min_oos_closed_trades: 30
   min_oos_expectancy: 0.0
 
+# A separate, read-only historical observer.  It is deliberately absent from
+# the locked OOS strategy payload and cannot create trade instructions.
+# MT5 returns the maximum history held by the terminal/broker, which can be
+# fewer bars than requested; every report records the actual downloaded range.
+pattern_observer:
+  history_bars: 250000
+  min_observations: 30
+
 signal_selection:
   # Causal strength + freshness score. Cluster score is report-only until a
   # rolling cluster snapshot is implemented.

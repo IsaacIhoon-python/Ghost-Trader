@@ -204,6 +204,27 @@ class Database:
 
         cursor.execute(
             """
+            CREATE TABLE IF NOT EXISTS pattern_observation_snapshots (
+                snapshot_id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                as_of TEXT NOT NULL,
+                input_started_at TEXT NOT NULL,
+                input_candle_count INTEGER NOT NULL,
+                data_fresh INTEGER NOT NULL,
+                data_gap_count INTEGER NOT NULL,
+                cells_json TEXT NOT NULL,
+                captured_at TEXT NOT NULL
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pattern_observation_latest "
+            "ON pattern_observation_snapshots(symbol, timeframe, as_of DESC)"
+        )
+
+        cursor.execute(
+            """
             CREATE TABLE IF NOT EXISTS research_experiments (
                 experiment_id TEXT PRIMARY KEY,
                 version TEXT NOT NULL,
