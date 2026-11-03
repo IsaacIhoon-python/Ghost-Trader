@@ -87,6 +87,11 @@ database:
 # the locked forward-OOS gate passed and obtain an immediate confirmation.
 execution:
   enabled: false
+  # Draft policy only. It is not read by app.main and must be independently
+  # reviewed before a future demo-only execution test.
+  risk_per_trade: 0.01
+  daily_loss_limit: 0.05
+  max_open_positions: 1
 
 logging:
   level: INFO

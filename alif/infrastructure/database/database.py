@@ -231,6 +231,41 @@ class Database:
             """
         )
 
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS execution_controls (
+                control_id INTEGER PRIMARY KEY CHECK (control_id = 1),
+                active INTEGER NOT NULL,
+                reason TEXT NOT NULL,
+                changed_at TEXT NOT NULL
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS execution_intents (
+                setup_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                broker_ticket INTEGER
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS execution_audit (
+                audit_id TEXT PRIMARY KEY,
+                occurred_at TEXT NOT NULL,
+                setup_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                broker_ticket INTEGER
+            )
+            """
+        )
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_execution_audit_setup ON execution_audit(setup_id, occurred_at)")
+
         self.connection.commit()
 
     def close(self):
