@@ -58,3 +58,12 @@ def test_profile_repository_is_password_free_and_masks_login_in_report() -> None
     report = AccountProfileReport().render(repository.list_all())
     assert "****5678" in report
     assert "Password" not in database.connection.execute("SELECT sql FROM sqlite_master WHERE name = 'account_profiles'").fetchone()[0]
+
+
+def test_execution_profile_is_metadata_only_until_the_separate_global_gate_passes() -> None:
+    authorization = AccountAuthorizationEngine().evaluate(
+        profile(AccountMode.EXECUTION), AccountIdentity(12345678, "Deriv-Demo"), "XAUUSD", STAMP
+    )
+
+    assert not authorization.order_routing_allowed
+    assert "reserved" in authorization.reason

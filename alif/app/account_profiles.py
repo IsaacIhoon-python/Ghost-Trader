@@ -11,7 +11,7 @@ from research.authorization_lease import add_calendar_months
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Manage non-executing ALIF account profiles.")
+    parser = argparse.ArgumentParser(description="Manage ALIF account profiles; global execution remains disabled by default.")
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("create")
     create.add_argument("--profile-id", required=True)
@@ -20,7 +20,7 @@ def main() -> None:
     create.add_argument("--terminal-path", required=True)
     create.add_argument("--symbol", action="append", default=["XAUUSD"])
     create.add_argument("--duration-months", required=True, type=int)
-    create.add_argument("--mode", choices=("research", "signal-only"), default="research")
+    create.add_argument("--mode", choices=("research", "signal-only", "execution"), default="research")
     commands.add_parser("list")
     args = parser.parse_args()
 
@@ -30,7 +30,7 @@ def main() -> None:
         repository = AccountProfileRepository(bootstrap.database.connection)
         if args.command == "create":
             now = datetime.now(timezone.utc)
-            mode = AccountMode.RESEARCH if args.mode == "research" else AccountMode.SIGNAL_ONLY
+            mode = AccountMode(args.mode.upper())
             profile = AccountProfile(
                 args.profile_id, args.login, args.server, args.terminal_path, tuple(dict.fromkeys(args.symbol)), mode,
                 now, add_calendar_months(now, args.duration_months), now,
