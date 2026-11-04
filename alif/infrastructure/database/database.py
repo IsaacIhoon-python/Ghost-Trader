@@ -225,6 +225,51 @@ class Database:
 
         cursor.execute(
             """
+            CREATE TABLE IF NOT EXISTS market_candle_archive (
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                open REAL NOT NULL,
+                high REAL NOT NULL,
+                low REAL NOT NULL,
+                close REAL NOT NULL,
+                volume REAL NOT NULL,
+                spread REAL NOT NULL,
+                first_seen_at TEXT NOT NULL,
+                PRIMARY KEY (symbol, timeframe, timestamp)
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS market_candle_revisions (
+                revision_id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                archived_open REAL NOT NULL,
+                archived_high REAL NOT NULL,
+                archived_low REAL NOT NULL,
+                archived_close REAL NOT NULL,
+                archived_volume REAL NOT NULL,
+                archived_spread REAL NOT NULL,
+                observed_open REAL NOT NULL,
+                observed_high REAL NOT NULL,
+                observed_low REAL NOT NULL,
+                observed_close REAL NOT NULL,
+                observed_volume REAL NOT NULL,
+                observed_spread REAL NOT NULL,
+                detected_at TEXT NOT NULL
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_market_candle_revisions_lookup "
+            "ON market_candle_revisions(symbol, timeframe, timestamp)"
+        )
+
+        cursor.execute(
+            """
             CREATE TABLE IF NOT EXISTS research_experiments (
                 experiment_id TEXT PRIMARY KEY,
                 version TEXT NOT NULL,

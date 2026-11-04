@@ -12,7 +12,9 @@ from domain.pattern_observation import PatternObservationSnapshot
 from engines.market_data_health_engine import MarketDataHealthEngine
 from engines.pattern_observer_engine import PatternObserverEngine
 from infrastructure.mt5.connector import MT5Connector
+from repositories.candle_archive_repository import CandleArchiveRepository
 from repositories.pattern_observation_repository import PatternObservationRepository
+from reports.candle_archive_report import CandleArchiveReport
 from reports.market_data_health_report import MarketDataHealthReport
 from reports.pattern_observer_report import PatternObserverReport
 
@@ -33,7 +35,12 @@ def main() -> None:
 
         connector = MT5Connector(config.get("mt5", {}).get("terminal_path"))
         connector.initialize()
-        candles = connector.get_available_historical_candles(symbol, timeframe, history_bars)
+        downloaded_candles = connector.get_available_historical_candles(symbol, timeframe, history_bars)
+        archive = CandleArchiveRepository(bootstrap.database.connection)
+        ingest = archive.ingest(symbol, timeframe, downloaded_candles)
+        candles = archive.candles(symbol, timeframe)
+        coverage = archive.coverage(symbol, timeframe)
+        assert coverage is not None
         health = MarketDataHealthEngine().assess(symbol, timeframe, tuple(candles))
         cells = PatternObserverEngine(config.get("atr", {}).get("period", 14)).observe(candles)
         snapshot = PatternObservationSnapshot(
@@ -49,6 +56,8 @@ def main() -> None:
             captured_at=datetime.now(timezone.utc),
         )
         PatternObservationRepository(bootstrap.database.connection).save(snapshot)
+        print(CandleArchiveReport().render(ingest, coverage))
+        print()
         print(MarketDataHealthReport().render(health))
         print()
         print(PatternObserverReport().render(snapshot, min_observations))
