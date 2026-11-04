@@ -54,8 +54,7 @@ class CandleArchiveRepository:
                     )
                     inserted += 1
                 elif self._different(row, candle):
-                    self._record_revision(symbol, timeframe, row, candle, observed_at)
-                    revisions += 1
+                    revisions += self._record_revision(symbol, timeframe, row, candle, observed_at)
         return CandleArchiveIngest(len(candles), inserted, len(candles) - inserted, revisions)
 
     def candles(self, symbol: str, timeframe: str) -> list[Candle]:
@@ -105,11 +104,11 @@ class CandleArchiveRepository:
             row["close"] != candle.close, row["volume"] != candle.volume, row["spread"] != candle.spread,
         ))
 
-    def _record_revision(self, symbol: str, timeframe: str, archived, observed: Candle, detected_at: datetime) -> None:
+    def _record_revision(self, symbol: str, timeframe: str, archived, observed: Candle, detected_at: datetime) -> int:
         raw = "|".join((symbol, timeframe, observed.timestamp.isoformat(), str(observed.open), str(observed.high),
                         str(observed.low), str(observed.close), str(observed.volume), str(observed.spread)))
         revision_id = sha256(raw.encode("utf-8")).hexdigest()[:32]
-        self.connection.execute(
+        cursor = self.connection.execute(
             """INSERT INTO market_candle_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(revision_id) DO NOTHING""",
             (
@@ -119,3 +118,4 @@ class CandleArchiveRepository:
                 detected_at.isoformat(),
             ),
         )
+        return cursor.rowcount

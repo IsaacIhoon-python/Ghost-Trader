@@ -49,3 +49,15 @@ def test_archive_records_broker_revision_without_rewriting_first_seen_candle() -
     assert archive.candles("XAUUSD", "M5")[1] == candles()[1]
     assert coverage is not None
     assert coverage.revision_count == 1
+
+
+def test_archive_does_not_repeat_an_already_audited_broker_revision() -> None:
+    archive = repository()
+    archive.ingest("XAUUSD", "M5", candles(), ingested_at=STAMP)
+    revised = candles()
+    revised[1] = Candle(revised[1].timestamp, 3001, 3003, 3000, 3002)
+
+    first = archive.ingest("XAUUSD", "M5", revised, ingested_at=STAMP + timedelta(days=1))
+    second = archive.ingest("XAUUSD", "M5", revised, ingested_at=STAMP + timedelta(days=2))
+
+    assert (first.revision_count, second.revision_count) == (1, 0)
