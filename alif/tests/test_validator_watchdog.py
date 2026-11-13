@@ -3,7 +3,12 @@ import subprocess
 
 import pytest
 
-from app.validator_watchdog import ValidatorReplayError, run_validator_worker
+from app.validator_watchdog import (
+    ValidatorAlreadyRunning,
+    ValidatorReplayError,
+    ValidatorRunLock,
+    run_validator_worker,
+)
 
 
 def completed(stdout: str = "report", stderr: str = "") -> subprocess.CompletedProcess:
@@ -44,3 +49,24 @@ def test_watchdog_reports_bounded_failure_after_all_attempts(monkeypatch) -> Non
 
     with pytest.raises(ValidatorReplayError, match="timed out after 3s"):
         run_validator_worker(timeout_seconds=3, attempts=2)
+
+
+def test_run_lock_refuses_an_overlapping_validator(tmp_path: Path) -> None:
+    lock_path = tmp_path / "validator.lock"
+
+    with ValidatorRunLock(lock_path):
+        with pytest.raises(ValidatorAlreadyRunning, match="already running"):
+            with ValidatorRunLock(lock_path):
+                pass
+
+    assert not lock_path.exists()
+
+
+def test_run_lock_recovers_a_lock_owned_by_a_dead_process(tmp_path: Path) -> None:
+    lock_path = tmp_path / "validator.lock"
+    lock_path.write_text('{"pid": -1}', encoding="utf-8")
+
+    with ValidatorRunLock(lock_path):
+        assert lock_path.exists()
+
+    assert not lock_path.exists()

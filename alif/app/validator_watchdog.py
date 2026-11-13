@@ -1,9 +1,12 @@
 """Bound the research replay when a native MT5 call becomes unresponsive."""
 
 from dataclasses import dataclass
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+from uuid import uuid4
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,9 +19,90 @@ class ValidatorReplayError(RuntimeError):
     """A bounded worker did not produce a valid research replay."""
 
 
+class ValidatorAlreadyRunning(RuntimeError):
+    """A second validator was refused while another run owns the replay lock."""
+
+
+class ValidatorRunLock:
+    """An atomic, cross-process guard for the outer validator process.
+
+    The worker itself deliberately does not take this lock: it is launched by the
+    outer process for each bounded attempt.  This prevents overlapping scheduled
+    or manual validator runs while still permitting a watchdog retry.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._token = str(uuid4())
+        self._acquired = False
+
+    def __enter__(self) -> "ValidatorRunLock":
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._create()
+        except FileExistsError:
+            if self._stale_owner_is_gone():
+                try:
+                    self._path.unlink()
+                except FileNotFoundError:
+                    pass
+                try:
+                    self._create()
+                except FileExistsError as error:
+                    raise ValidatorAlreadyRunning(self._message()) from error
+            else:
+                raise ValidatorAlreadyRunning(self._message())
+        self._acquired = True
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        if self._acquired:
+            try:
+                self._path.unlink()
+            except FileNotFoundError:
+                pass
+            self._acquired = False
+
+    def _create(self) -> None:
+        descriptor = os.open(self._path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        try:
+            payload = {
+                "pid": os.getpid(),
+                "token": self._token,
+            }
+            os.write(descriptor, json.dumps(payload).encode("utf-8"))
+        finally:
+            os.close(descriptor)
+
+    def _stale_owner_is_gone(self) -> bool:
+        try:
+            payload = json.loads(self._path.read_text(encoding="utf-8"))
+            pid = int(payload["pid"])
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            return False
+        return not _pid_is_running(pid)
+
+    def _message(self) -> str:
+        return f"ALIF validator is already running (lock: {self._path})."
+
+
+def _pid_is_running(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def run_validator_worker(
     *,
-    timeout_seconds: int = 60,
+    timeout_seconds: int = 180,
     attempts: int = 2,
     working_directory: Path | None = None,
 ) -> WorkerOutput:
