@@ -204,6 +204,28 @@ class Database:
 
         cursor.execute(
             """
+            CREATE TABLE IF NOT EXISTS oos_post_mortem_studies (
+                study_id TEXT PRIMARY KEY,
+                experiment_id TEXT NOT NULL,
+                config_hash TEXT NOT NULL,
+                as_of TEXT NOT NULL,
+                oos_start_at TEXT NOT NULL,
+                input_candle_count INTEGER NOT NULL,
+                closed_trades INTEGER NOT NULL,
+                net_pnl REAL NOT NULL,
+                expectancy REAL,
+                buckets_json TEXT NOT NULL,
+                captured_at TEXT NOT NULL
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oos_post_mortem_latest "
+            "ON oos_post_mortem_studies(experiment_id, as_of DESC)"
+        )
+
+        cursor.execute(
+            """
             CREATE TABLE IF NOT EXISTS pattern_observation_snapshots (
                 snapshot_id TEXT PRIMARY KEY,
                 symbol TEXT NOT NULL,
