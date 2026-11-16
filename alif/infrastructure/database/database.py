@@ -226,6 +226,23 @@ class Database:
 
         cursor.execute(
             """
+            CREATE TABLE IF NOT EXISTS research_pre_registrations (
+                hypothesis_id TEXT PRIMARY KEY,
+                parent_experiment_id TEXT NOT NULL,
+                source_study_id TEXT NOT NULL,
+                config_hash TEXT NOT NULL,
+                config_payload TEXT NOT NULL,
+                evaluation_start_at TEXT NOT NULL,
+                min_oos_closed_trades INTEGER NOT NULL,
+                min_oos_expectancy REAL NOT NULL,
+                rationale TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+
+        cursor.execute(
+            """
             CREATE TABLE IF NOT EXISTS pattern_observation_snapshots (
                 snapshot_id TEXT PRIMARY KEY,
                 symbol TEXT NOT NULL,
