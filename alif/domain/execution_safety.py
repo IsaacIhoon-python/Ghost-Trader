@@ -6,13 +6,18 @@ from datetime import datetime
 class ExecutionRiskPolicy:
     """Draft limits for a future executor; not read by the research command."""
 
-    risk_per_trade: float = 0.01
-    daily_loss_limit: float = 0.05
+    risk_per_trade: float = 0.0025
+    daily_loss_limit: float = 0.01
     max_open_positions: int = 1
     max_spread_points: float | None = None
+    max_open_risk: float = 0.01
 
     def __post_init__(self) -> None:
-        if not 0 < self.risk_per_trade <= 1 or not 0 < self.daily_loss_limit <= 1:
+        if (
+            not 0 < self.risk_per_trade <= 1
+            or not 0 < self.daily_loss_limit <= 1
+            or not 0 < self.max_open_risk <= 1
+        ):
             raise ValueError("Risk limits must be fractions strictly between zero and one.")
         if self.max_open_positions < 1:
             raise ValueError("Maximum open positions must be positive.")
@@ -27,6 +32,7 @@ class AccountRiskSnapshot:
     realized_pnl_today: float
     open_positions: int
     spread_points: float | None
+    open_risk_cash: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

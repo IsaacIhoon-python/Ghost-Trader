@@ -99,8 +99,9 @@ execution:
   enabled: false
   # Draft policy only. It is not read by app.main and must be independently
   # reviewed before a future demo-only execution test.
-  risk_per_trade: 0.01
-  daily_loss_limit: 0.05
+  risk_per_trade: 0.0025
+  daily_loss_limit: 0.01
+  max_open_risk: 0.01
   max_open_positions: 1
 
 logging:

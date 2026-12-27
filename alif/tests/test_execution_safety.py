@@ -28,16 +28,25 @@ def test_broker_loss_sizing_uses_risk_budget_and_contract_step() -> None:
     decision = ExecutionRiskEngine().evaluate(ExecutionRiskPolicy(), account(), 100.0, 0.01, 10.0, 0.01)
 
     assert decision.allowed
-    assert decision.volume == 0.1
-    assert decision.maximum_loss == 10.0
+    assert decision.volume == 0.02
+    assert decision.maximum_loss == 2.0
+
+    one_percent = ExecutionRiskEngine().evaluate(
+        ExecutionRiskPolicy(risk_per_trade=0.01, daily_loss_limit=0.05), account(), 100.0, 0.01, 10.0, 0.01
+    )
+    assert one_percent.allowed
+    assert one_percent.volume == 0.1
+    assert one_percent.maximum_loss == 10.0
 
 
-def test_risk_engine_blocks_daily_loss_and_position_limit() -> None:
+def test_risk_engine_blocks_daily_loss_open_risk_and_position_limit() -> None:
     engine = ExecutionRiskEngine()
-    daily = engine.evaluate(ExecutionRiskPolicy(), account(realized_pnl_today=-50.0), 100.0, 0.01, 10.0, 0.01)
+    daily = engine.evaluate(ExecutionRiskPolicy(), account(realized_pnl_today=-10.0), 100.0, 0.01, 10.0, 0.01)
+    open_risk = engine.evaluate(ExecutionRiskPolicy(), account(open_risk_cash=9.0), 100.0, 0.01, 10.0, 0.01)
     positions = engine.evaluate(ExecutionRiskPolicy(), account(open_positions=1), 100.0, 0.01, 10.0, 0.01)
 
     assert not daily.allowed and "Daily loss" in daily.reason
+    assert not open_risk.allowed and "open risk" in open_risk.reason
     assert not positions.allowed and "open-position" in positions.reason
 
 

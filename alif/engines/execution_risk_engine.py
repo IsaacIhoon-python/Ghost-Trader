@@ -36,4 +36,6 @@ class ExecutionRiskEngine:
         maximum_loss = volume * loss_per_lot
         if capped_volume < volume_min or maximum_loss > risk_cash + 1e-9:
             return RiskDecision(False, None, None, "Minimum broker volume would exceed the per-trade risk limit.")
-        return RiskDecision(True, volume, maximum_loss, "Risk, daily-loss, exposure, and spread checks passed.")
+        if snapshot.open_risk_cash + maximum_loss > snapshot.equity * policy.max_open_risk + 1e-9:
+            return RiskDecision(False, None, None, "Open risk plus new trade would exceed the maximum open risk limit.")
+        return RiskDecision(True, volume, maximum_loss, "Risk, daily-loss, open-risk, exposure, and spread checks passed.")

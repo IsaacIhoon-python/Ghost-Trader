@@ -154,3 +154,37 @@ class MT5Connector:
             raise RuntimeError(f"MT5 could not load account identity: {mt5.last_error()}")
         return AccountIdentity(login=int(account.login), server=str(account.server))
 
+    def is_demo_account(self) -> bool:
+        account = mt5.account_info()
+        if account is None:
+            raise RuntimeError(f"MT5 could not load account details: {mt5.last_error()}")
+        demo_mode = getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", 0)
+        return int(getattr(account, "trade_mode", -1)) == int(demo_mode)
+
+    def discover_symbol(self, base_symbol: str = "XAUUSD") -> str:
+        """Resolve exact broker symbol including optional suffix (e.g. XAUUSDm, XAUUSD.)."""
+        exact = mt5.symbol_info(base_symbol)
+        if exact is not None:
+            return base_symbol
+        candidates = mt5.symbols_get(group=f"*{base_symbol}*") or ()
+        names = sorted(info.name for info in candidates if getattr(info, "name", "").upper().startswith(base_symbol.upper()))
+        if not names:
+            raise RuntimeError(f"No broker symbol matching '{base_symbol}' was found in MT5.")
+        return names[0]
+
+    def discover_filling_mode(self, symbol: str) -> int:
+        """Return a supported MT5 order filling constant for ``symbol``."""
+        info = mt5.symbol_info(symbol)
+        if info is None:
+            raise RuntimeError(f"MT5 could not load symbol info for {symbol}: {mt5.last_error()}")
+        return select_filling_mode(mt5, getattr(info, "filling_mode", 0))
+
+
+def select_filling_mode(mt5_module, filling_mask: int) -> int:
+    """Choose a broker-supported filling mode from ``symbol_info.filling_mode`` bitmask."""
+    # MT5 symbol filling bitmask: 1=FOK, 2=IOC; otherwise RETURN.
+    if filling_mask & 1:
+        return mt5_module.ORDER_FILLING_FOK
+    if filling_mask & 2:
+        return mt5_module.ORDER_FILLING_IOC
+    return mt5_module.ORDER_FILLING_RETURN

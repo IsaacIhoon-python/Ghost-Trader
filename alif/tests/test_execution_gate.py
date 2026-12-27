@@ -51,3 +51,45 @@ def test_router_cannot_call_mt5_when_execution_is_blocked() -> None:
 
     with pytest.raises(ExecutionBlocked, match="disabled"):
         MT5OrderRouter(NoOrderMT5()).preflight(permit, intent)
+
+
+class FakeBrokerMT5:
+    TRADE_ACTION_DEAL = 1
+    ORDER_TYPE_BUY = 0
+    ORDER_TYPE_SELL = 1
+    ORDER_TIME_GTC = 0
+    ORDER_FILLING_FOK = 0
+    ORDER_FILLING_IOC = 1
+    ORDER_FILLING_RETURN = 2
+    ACCOUNT_TRADE_MODE_DEMO = 0
+
+    def __init__(self, trade_mode: int, filling_mode: int) -> None:
+        self._trade_mode = trade_mode
+        self._filling_mode = filling_mode
+
+    def account_info(self):
+        return type("Account", (), {"trade_mode": self._trade_mode})()
+
+    def symbol_info(self, symbol):
+        return type(
+            "Info",
+            (),
+            {"visible": True, "volume_min": 0.01, "volume_max": 10.0, "volume_step": 0.01, "filling_mode": self._filling_mode},
+        )()
+
+    def symbol_info_tick(self, symbol):
+        return type("Tick", (), {"ask": 3910.0, "bid": 3909.5})()
+
+    def order_check(self, request):
+        return type("Check", (), {"retcode": 0, "comment": "ok"})()
+
+
+def test_router_discovers_filling_mode_and_refuses_non_demo_accounts() -> None:
+    permit = ExecutionPermit(True, "demo", "locked-v2", "snap", STAMP, "ok")
+    intent = MarketOrderIntent("setup", "XAUUSD", TradeDirection.LONG, 0.01, 3900.0, 3920.0)
+
+    preflight = MT5OrderRouter(FakeBrokerMT5(trade_mode=0, filling_mode=2)).preflight(permit, intent)
+    assert preflight.request["type_filling"] == FakeBrokerMT5.ORDER_FILLING_IOC
+
+    with pytest.raises(ExecutionBlocked, match="non-demo"):
+        MT5OrderRouter(FakeBrokerMT5(trade_mode=2, filling_mode=2)).preflight(permit, intent)
