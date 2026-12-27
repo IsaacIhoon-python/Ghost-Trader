@@ -61,3 +61,32 @@ def test_archive_does_not_repeat_an_already_audited_broker_revision() -> None:
     second = archive.ingest("XAUUSD", "M5", revised, ingested_at=STAMP + timedelta(days=2))
 
     assert (first.revision_count, second.revision_count) == (1, 0)
+
+
+def test_archive_coerces_numpy_scalars_to_sqlite_real_without_false_revisions() -> None:
+    import numpy as np
+
+    archive = repository()
+    numpy_candles = [
+        Candle(
+            STAMP + timedelta(minutes=5 * index),
+            np.float64(3000 + index),
+            np.float64(3001 + index),
+            np.float64(2999 + index),
+            np.float64(3000.5 + index),
+            volume=np.uint64(459 + index),
+            spread=np.int32(17),
+        )
+        for index in range(3)
+    ]
+
+    first = archive.ingest("XAUUSD", "M5", numpy_candles, ingested_at=STAMP)
+    second = archive.ingest("XAUUSD", "M5", numpy_candles, ingested_at=STAMP + timedelta(days=1))
+    types = archive.connection.execute(
+        "SELECT DISTINCT typeof(open), typeof(volume), typeof(spread) FROM market_candle_archive"
+    ).fetchall()
+
+    assert (first.inserted_count, second.inserted_count, second.revision_count) == (3, 0, 0)
+    assert [(row[0], row[1], row[2]) for row in types] == [("real", "real", "real")]
+    loaded = archive.candles("XAUUSD", "M5")
+    assert all(type(c.volume) is float and type(c.spread) is float for c in loaded)

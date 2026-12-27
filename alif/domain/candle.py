@@ -21,6 +21,13 @@ class Candle:
 
         self.timestamp = self.timestamp.astimezone(timezone.utc)
 
+        self.open = float(self.open)
+        self.high = float(self.high)
+        self.low = float(self.low)
+        self.close = float(self.close)
+        self.volume = float(self.volume)
+        self.spread = float(self.spread)
+
         if self.high < max(self.open, self.close) or self.low > min(self.open, self.close):
             raise ValueError("Candle OHLC values are inconsistent.")
 

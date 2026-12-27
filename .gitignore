@@ -9,4 +9,5 @@ __pycache__/
 # ALIF local runtime data
 alif/alif.db
 alif/alif.db-*
+*.bak*
 alif/logs/*.log

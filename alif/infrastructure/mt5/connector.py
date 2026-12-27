@@ -63,13 +63,13 @@ class MT5Connector:
 
             candles.append(
                 Candle(
-                    timestamp=datetime.fromtimestamp(rate["time"], tz=timezone.utc),
-                    open=rate["open"],
-                    high=rate["high"],
-                    low=rate["low"],
-                    close=rate["close"],
-                    volume=rate["tick_volume"],
-                    spread=rate["spread"]
+                    timestamp=datetime.fromtimestamp(int(rate["time"]), tz=timezone.utc),
+                    open=float(rate["open"]),
+                    high=float(rate["high"]),
+                    low=float(rate["low"]),
+                    close=float(rate["close"]),
+                    volume=float(rate["tick_volume"]),
+                    spread=float(rate["spread"]),
                 )
             )
 
@@ -123,12 +123,12 @@ class MT5Connector:
         return [
             Candle(
                 timestamp=datetime.fromtimestamp(timestamp, tz=timezone.utc),
-                open=rate["open"],
-                high=rate["high"],
-                low=rate["low"],
-                close=rate["close"],
-                volume=rate["tick_volume"],
-                spread=rate["spread"],
+                open=float(rate["open"]),
+                high=float(rate["high"]),
+                low=float(rate["low"]),
+                close=float(rate["close"]),
+                volume=float(rate["tick_volume"]),
+                spread=float(rate["spread"]),
             )
             for timestamp, rate in sorted(rates_by_timestamp.items())
         ]
@@ -153,3 +153,4 @@ class MT5Connector:
         if account is None:
             raise RuntimeError(f"MT5 could not load account identity: {mt5.last_error()}")
         return AccountIdentity(login=int(account.login), server=str(account.server))
+
