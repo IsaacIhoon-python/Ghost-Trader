@@ -17,6 +17,8 @@ class BacktestConfig:
     def __post_init__(self) -> None:
         if self.initial_balance <= 0 or self.volume <= 0 or self.max_open_positions != 1:
             raise ValueError("Backtest requires positive capital/volume and one-position chronological replay.")
+        if self.slippage_points < 0 or self.commission_per_lot_round_trip < 0:
+            raise ValueError("Slippage and commission cannot be negative.")
 
 
 class EventDrivenBacktester:
@@ -62,7 +64,9 @@ class EventDrivenBacktester:
                 return SimulatedTrade(event.event_id, direction, event.first_known_at, candle.timestamp, entry, None, event.stop_price, event.target_price, 0.0, 0.0, 0.0, margin, "AMBIGUOUS", True)
             if target_hit or stop_hit:
                 raw_exit = event.target_price if target_hit else event.stop_price
-                exit_price = raw_exit - slippage if direction is TradeDirection.LONG else raw_exit + slippage
+                exit_spread = max(0.0, candle.spread) * contract.point
+                exit_cost = exit_spread / 2 + slippage
+                exit_price = raw_exit - exit_cost if direction is TradeDirection.LONG else raw_exit + exit_cost
                 gross = (exit_price - entry) * contract.contract_size * self.config.volume
                 if direction is TradeDirection.SHORT:
                     gross *= -1

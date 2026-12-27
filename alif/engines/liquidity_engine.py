@@ -47,7 +47,10 @@ class LiquidityEngine:
         levels += self.daily.detect(state, self.config.daily_lookback_days)
         levels += self.weekly.detect(state, self.config.weekly_lookback_weeks)
         levels, clusters = self.cluster_engine.cluster(
-            levels, state.atr.value, self.config.cluster_distance_atr
+            levels,
+            state.atr.value,
+            self.config.cluster_distance_atr,
+            atr_at=state.causal_atr_at if state.atr_values else None,
         )
         scored = [self._score(level, state) for level in levels]
         return LiquidityReport(levels=tuple(scored), clusters=tuple(clusters))
@@ -55,7 +58,7 @@ class LiquidityEngine:
     @staticmethod
     def _swing_levels(state):
         from hashlib import sha256
-        from domain.enums import LiquidityType, SwingType
+        from domain.enums import LiquidityStatus, LiquidityType, SwingType
         from domain.liquidity import LiquidityLevel
 
         result = []
@@ -71,16 +74,18 @@ class LiquidityEngine:
                     timeframe=state.timeframe,
                     liquidity_type=level_type,
                     price=swing.price,
-                    created_at=swing.confirmed_at,
+                    created_at=swing.timestamp,
+                    confirmed_at=swing.confirmed_at,
                     source_swing_ids=(swing.swing_id,),
                     strength=swing.strength,
+                    status=LiquidityStatus.ACTIVE,
                 )
             )
         return result
 
     def _score(self, level, state):
         freshness = self.freshness.factor(
-            level.created_at, state.as_of, self.config.freshness_half_life_hours
+            level.knowable_at, state.as_of, self.config.freshness_half_life_hours
         )
         normalized_strength = min(max(level.strength, 0.0) / self.config.strength_cap, 1.0)
         normalized_cluster = min(

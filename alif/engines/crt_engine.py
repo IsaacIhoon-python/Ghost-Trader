@@ -35,70 +35,87 @@ class CRTEngine:
         self.fvgs = FVGEngine()
 
     def detect(self, state: MarketState) -> list[CRTSetup]:
-        daily_range = self._previous_completed_daily_range(state)
-        london_range = self._last_completed_london_range(state)
-        if daily_range is None or london_range is None:
+        daily_tz = ZoneInfo(self.config.daily_timezone)
+        london_tz = ZoneInfo(self.config.london_timezone)
+        daily_groups: dict[object, list] = {}
+        london_groups: dict[object, list] = {}
+        for candle in state.candles:
+            daily_groups.setdefault(candle.timestamp.astimezone(daily_tz).date(), []).append(candle)
+            london_local = candle.timestamp.astimezone(london_tz)
+            if london_local.hour == self.config.london_reference_hour:
+                london_groups.setdefault(london_local.date(), []).append(candle)
+
+        sorted_days = sorted(daily_groups)
+        if len(sorted_days) < 2:
             return []
 
         setups: list[CRTSetup] = []
-        for sweep in self.sweeps.find_crt_sweeps(
-            state.candles,
-            daily_range,
-            london_range,
-            self.config.new_york_timezone,
-            self.config.ny_manipulation_start_hour,
-            self.config.ny_manipulation_end_hour,
-        ):
-            structure = self.structure.first_break_after(
-                state.candles,
-                sweep.source_index,
-                sweep.direction,
-                state.atr.value,
-                self.config.displacement_atr,
+        for prev_day, current_day in zip(sorted_days, sorted_days[1:]):
+            prev_candles = daily_groups[prev_day]
+            daily_range = PriceRange(
+                prev_candles[0].timestamp,
+                prev_candles[-1].timestamp,
+                max(c.high for c in prev_candles),
+                min(c.low for c in prev_candles),
             )
-            if structure is None:
+            london_candles = london_groups.get(current_day)
+            if not london_candles or london_candles[-1].timestamp >= state.as_of:
                 continue
-            fvg = self.fvgs.at(state.candles, structure.source_index)
-            if fvg is None or fvg.direction is not sweep.direction:
-                continue
-            setup = self._build_setup(state, daily_range, london_range, sweep, structure, fvg)
-            if setup is not None:
-                setups.append(setup)
+            london_range = PriceRange(
+                london_candles[0].timestamp,
+                london_candles[-1].timestamp,
+                max(c.high for c in london_candles),
+                min(c.low for c in london_candles),
+            )
+            day_candles = tuple(daily_groups[current_day])
+            for sweep in self.sweeps.find_crt_sweeps(
+                day_candles,
+                daily_range,
+                london_range,
+                self.config.new_york_timezone,
+                self.config.ny_manipulation_start_hour,
+                self.config.ny_manipulation_end_hour,
+            ):
+                sweep_atr = state.causal_atr_at(sweep.swept_at)
+                if sweep_atr is None or sweep_atr <= 0:
+                    continue
+                structure = self.structure.first_break_after(
+                    day_candles,
+                    sweep.source_index,
+                    sweep.direction,
+                    sweep_atr,
+                    self.config.displacement_atr,
+                )
+                if structure is None:
+                    continue
+                fvg = self.fvgs.at(day_candles, structure.source_index)
+                if fvg is None or fvg.direction is not sweep.direction:
+                    continue
+                structure_global_index = next(
+                    (i for i, c in enumerate(state.candles) if c.timestamp == structure.confirmed_at),
+                    None,
+                )
+                if structure_global_index is None:
+                    continue
+                setup = self._build_setup(
+                    state, daily_range, london_range, sweep, structure, structure_global_index, fvg
+                )
+                if setup is not None:
+                    setups.append(setup)
         return setups
 
-    def _previous_completed_daily_range(self, state: MarketState) -> PriceRange | None:
-        timezone = ZoneInfo(self.config.daily_timezone)
-        groups: dict[object, list] = {}
-        for candle in state.candles:
-            groups.setdefault(candle.timestamp.astimezone(timezone).date(), []).append(candle)
-        completed_dates = sorted(groups)[:-1]
-        if not completed_dates:
-            return None
-        candles = groups[completed_dates[-1]]
-        return PriceRange(candles[0].timestamp, candles[-1].timestamp, max(c.high for c in candles), min(c.low for c in candles))
-
-    def _last_completed_london_range(self, state: MarketState) -> PriceRange | None:
-        timezone = ZoneInfo(self.config.london_timezone)
-        groups: dict[tuple[object, int], list] = {}
-        for candle in state.candles:
-            local = candle.timestamp.astimezone(timezone)
-            if local.hour == self.config.london_reference_hour:
-                groups.setdefault((local.date(), local.hour), []).append(candle)
-        candidates = [candles for candles in groups.values() if candles[-1].timestamp < state.as_of]
-        if not candidates:
-            return None
-        candles = max(candidates, key=lambda items: items[-1].timestamp)
-        return PriceRange(candles[0].timestamp, candles[-1].timestamp, max(c.high for c in candles), min(c.low for c in candles))
-
-    def _build_setup(self, state, daily_range, london_range, sweep, structure, fvg) -> CRTSetup | None:
+    def _build_setup(self, state, daily_range, london_range, sweep, structure, structure_global_index, fvg) -> CRTSetup | None:
         entry = (fvg.lower + fvg.upper) / 2
-        buffer = state.atr.value * self.config.stop_buffer_atr
+        structure_atr = state.causal_atr_at(structure.confirmed_at)
+        if structure_atr is None or structure_atr <= 0:
+            return None
+        buffer = structure_atr * self.config.stop_buffer_atr
         if sweep.direction is TradeDirection.LONG:
             stop, target = sweep.price - buffer, daily_range.high
-            invalidated = self._first_invalidating_candle(state, structure.source_index, stop, TradeDirection.LONG)
+            invalidated = self._first_invalidating_candle(state, structure_global_index, stop, TradeDirection.LONG)
         else:
             stop, target = sweep.price + buffer, daily_range.low
-            invalidated = self._first_invalidating_candle(state, structure.source_index, stop, TradeDirection.SHORT)
+            invalidated = self._first_invalidating_candle(state, structure_global_index, stop, TradeDirection.SHORT)
         if (sweep.direction is TradeDirection.LONG and not stop < entry < target) or (
             sweep.direction is TradeDirection.SHORT and not target < entry < stop
         ):

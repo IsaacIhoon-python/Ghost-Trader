@@ -99,9 +99,9 @@ class SwingEngine:
 
     @staticmethod
     def _session_for(candle: Candle):
-        from engines.session_engine import SessionEngine
+        from engines.timezone_aware_session_engine import TimezoneAwareSessionEngine
 
-        return SessionEngine().determine_session(candle.timestamp)
+        return TimezoneAwareSessionEngine().determine_session(candle.timestamp)
 
     @staticmethod
     def _stable_id(

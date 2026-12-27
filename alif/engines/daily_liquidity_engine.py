@@ -1,19 +1,26 @@
 from hashlib import sha256
+from zoneinfo import ZoneInfo
 
-from domain.enums import LiquidityType
+from domain.enums import LiquidityStatus, LiquidityType
 from domain.liquidity import LiquidityLevel
 from domain.market_state import MarketState
 
 
 class DailyLiquidityEngine:
-    """Emit high/low levels from days completed before the current UTC day."""
+    """Emit high/low levels from days completed before the current session day."""
 
-    def detect(self, state: MarketState, lookback_days: int = 5) -> list[LiquidityLevel]:
+    def detect(
+        self,
+        state: MarketState,
+        lookback_days: int = 5,
+        timezone_name: str = "America/New_York",
+    ) -> list[LiquidityLevel]:
         if lookback_days < 1:
             raise ValueError("Daily liquidity lookback must be positive.")
+        tz = ZoneInfo(timezone_name)
         groups: dict[object, list] = {}
         for candle in state.candles:
-            groups.setdefault(candle.timestamp.date(), []).append(candle)
+            groups.setdefault(candle.timestamp.astimezone(tz).date(), []).append(candle)
         completed_days = sorted(groups)[:-1][-lookback_days:]
         levels: list[LiquidityLevel] = []
         for day in completed_days:
@@ -44,7 +51,9 @@ def _period_levels(state, prefix, label, created_at, high, low, high_type, low_t
             liquidity_type=level_type,
             price=price,
             created_at=created_at,
+            confirmed_at=created_at,
             source_swing_ids=(),
             strength=1.0,
+            status=LiquidityStatus.ACTIVE,
         )
     return [build(high_type, high), build(low_type, low)]

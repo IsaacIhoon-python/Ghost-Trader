@@ -4,7 +4,7 @@ from math import exp
 from domain.liquidity import LiquidityLevel
 from domain.liquidity_event import LiquidityEvent
 from engines.liquidity_engine import LiquidityConfig
-from engines.session_engine import SessionEngine
+from engines.timezone_aware_session_engine import TimezoneAwareSessionEngine
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +29,7 @@ def select_independent_events(
     contribution is deliberately zero until a rolling cluster snapshot exists.
     """
     levels_by_id = {level.liquidity_id: level for level in levels}
-    session_engine = SessionEngine()
+    session_engine = TimezoneAwareSessionEngine()
     selected: dict[tuple, LiquidityEvent] = {}
     for event in events:
         level = levels_by_id.get(event.liquidity_id)
@@ -66,7 +66,7 @@ def select_independent_events(
 
 
 def _causal_score(level: LiquidityLevel, as_of, config: LiquidityConfig) -> float:
-    age_seconds = max(0.0, (as_of - level.created_at).total_seconds())
+    age_seconds = max(0.0, (as_of - level.knowable_at).total_seconds())
     freshness = exp(-age_seconds / (config.freshness_half_life_hours * 3600.0))
     strength = min(max(level.strength, 0.0) / config.strength_cap, 1.0)
     return round(config.strength_weight * strength + config.freshness_weight * freshness, 8)

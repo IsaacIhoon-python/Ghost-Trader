@@ -18,3 +18,20 @@ class MarketState:
     atr: ATRResult
     session: Session
     swings: tuple[SwingPoint, ...]
+    atr_values: tuple[float | None, ...] = ()
+
+    def causal_atr_at(self, timestamp: datetime) -> float | None:
+        """Return the Wilder ATR observable at or before ``timestamp``.
+
+        When a full ``atr_values`` series is attached, lookups never peek into
+        future candles and return ``None`` before warmup completes. Synthetic
+        fixtures that omit ``atr_values`` fall back to ``self.atr.value``.
+        """
+        if not self.atr_values:
+            return self.atr.value
+        candidate: float | None = None
+        for candle, value in zip(self.candles, self.atr_values):
+            if candle.timestamp > timestamp:
+                break
+            candidate = value
+        return candidate

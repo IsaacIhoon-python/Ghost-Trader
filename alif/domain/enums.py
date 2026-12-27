@@ -43,6 +43,14 @@ class LiquidityType(Enum):
     WEEKLY_LOW = "WEEKLY_LOW"
 
 
+class LiquidityStatus(Enum):
+    ACTIVE = "ACTIVE"
+    TOUCHED = "TOUCHED"
+    TAKEN = "TAKEN"
+    SWEPT = "SWEPT"
+    EXPIRED = "EXPIRED"
+
+
 class PathType(Enum):
     IMMEDIATE_EXPANSION = "IMMEDIATE_EXPANSION"
     RETRACE_THEN_EXPAND = "RETRACE_THEN_EXPAND"

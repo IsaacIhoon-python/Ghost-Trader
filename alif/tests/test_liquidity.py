@@ -424,3 +424,112 @@ def test_experiment_lock_is_idempotent_and_rejects_strategy_mutation():
     assert repeated == first
     with pytest.raises(ValueError, match="locked with different settings"):
         repository.lock_or_get("test-v1", {"threshold": 0.6}, start)
+
+
+def test_equal_highs_and_clusters_use_causal_atr_not_future_volatility():
+    start = datetime(2026, 1, 5, 10, tzinfo=UTC)
+    candles = [
+        candle(start + timedelta(minutes=5 * index), 101.0, 99.0)
+        for index in range(4)
+    ]
+    swings = [
+        SwingPoint("high-a", candles[0].timestamp, candles[1].timestamp, 100.0, SwingType.HIGH,
+                   SwingClassification.MINOR, 1.0, Session.LONDON),
+        SwingPoint("high-b", candles[2].timestamp, candles[2].timestamp, 102.0, SwingType.HIGH,
+                   SwingClassification.MINOR, 1.0, Session.LONDON),
+    ]
+    # Historical causal ATR is 2.0 (tolerance 0.15*2 = 0.30, so 100 vs 102 must NOT match).
+    # Final ATR is inflated to 100.0 (which would wrongly match if look-ahead existed).
+    causal_state = MarketState(
+        symbol="XAUUSD",
+        timeframe="M5",
+        as_of=candles[-1].timestamp,
+        candles=tuple(candles),
+        atr=ATRResult(100.0, VolatilityState.EXTREME, period=2, as_of=candles[-1].timestamp),
+        session=Session.LONDON,
+        swings=tuple(swings),
+        atr_values=(None, 2.0, 2.0, 100.0),
+    )
+    report = LiquidityEngine(LiquidityConfig(equal_tolerance_atr=0.15, cluster_distance_atr=0.25)).build(causal_state)
+
+    assert not any(level.liquidity_type is LiquidityType.EQUAL_HIGH for level in report.levels)
+    assert report.clusters == ()
+    swing_high_a = next(level for level in report.levels if level.source_swing_ids == ("high-a",))
+    assert swing_high_a.created_at == candles[0].timestamp
+    assert swing_high_a.confirmed_at == candles[1].timestamp
+
+
+def test_legacy_liquidity_levels_schema_migrates_additively():
+    database = Database(":memory:")
+    connection = database.connect()
+    connection.execute(
+        """
+        CREATE TABLE liquidity_levels (
+            liquidity_id TEXT PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            liquidity_type TEXT NOT NULL,
+            price REAL NOT NULL,
+            created_at TEXT NOT NULL,
+            source_swing_ids TEXT NOT NULL,
+            strength REAL NOT NULL,
+            freshness_factor REAL NOT NULL,
+            cluster_strength REAL NOT NULL,
+            liquidity_score REAL NOT NULL,
+            cluster_id TEXT,
+            is_active INTEGER NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO liquidity_levels VALUES ('old-1','XAUUSD','M5','SWING_HIGH',100.0,"
+        "'2026-01-01T00:00:00+00:00','[]',1.0,1.0,0.0,0.5,NULL,1)"
+    )
+    connection.commit()
+
+    database.initialize()
+    loaded = LiquidityRepository(connection).ranked()
+    assert len(loaded) == 1
+    assert loaded[0].confirmed_at == loaded[0].created_at
+    assert loaded[0].status.value == "ACTIVE"
+
+
+def test_backtester_applies_symmetric_exit_spread():
+    candles, level = event_fixture()
+    candles_with_spread = [
+        replace(item, spread=2.0) if idx in (2, 4) else item
+        for idx, item in enumerate(candles)
+    ]
+    events = EventStudyEngine(EventStudyConfig(outcome_bars=10, atr_period=2)).analyze(
+        state(candles_with_spread, atr_value=2.0), (level,)
+    )
+    contract = ContractSpec("XAUUSD", point=0.1, contract_size=1.0, volume_min=0.01, volume_max=10, volume_step=0.01, leverage=100)
+    trade = EventDrivenBacktester(
+        BacktestConfig(volume=1, slippage_points=0, commission_per_lot_round_trip=0.0)
+    ).run(tuple(candles_with_spread), events, contract)[0]
+
+    # Entry spread = 2.0 * 0.1 = 0.2 -> entry = event.entry_price + 0.1
+    # Exit spread  = 2.0 * 0.1 = 0.2 -> exit  = event.target_price - 0.1
+    assert round(trade.entry_price - events[0].entry_price, 6) == 0.1
+    assert round(events[0].target_price - trade.exit_price, 6) == 0.1
+
+
+def test_rolling_walk_forward_and_multiple_testing_stats():
+    from research.statistics import bonferroni_alpha, expectancy_z_test
+    from research.walk_forward import rolling_walk_forward
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    pnls = [10.0, 12.0, 9.0, 11.0, 10.5, 11.5, 9.5, 10.0, 12.5, 10.0, 11.0, 10.0]
+    trades = [
+        SimulatedTrade(str(i), TradeDirection.LONG, start + timedelta(minutes=i),
+                       start + timedelta(minutes=i + 1), 100, 101, 99, 101, pnl, 0, pnl, 1, "TARGET")
+        for i, pnl in enumerate(pnls)
+    ]
+
+    windows = rolling_walk_forward(trades, 1000.0, windows=3)
+    assert len(windows) == 3
+    assert all(w.out_of_sample.closed_trades == 3 for w in windows)
+    assert bonferroni_alpha(2) == 0.025
+    z_result = expectancy_z_test(trades)
+    assert z_result is not None
+    assert z_result[0] > 0 and z_result[1] < 0.025

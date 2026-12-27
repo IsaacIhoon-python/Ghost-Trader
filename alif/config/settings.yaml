@@ -2,7 +2,7 @@ app:
   name: ALIF
   environment: development
 
-strategy_version: xauusd-m5-swing-sweep-v1
+strategy_version: xauusd-m5-swing-sweep-v2
 
 trading:
   symbol: XAUUSD
@@ -49,7 +49,7 @@ event_study:
   immediate_bars: 3
 
 validation:
-  experiment_id: xauusd-m5-liquidity-v1
+  experiment_id: xauusd-m5-liquidity-v2
   oos_fraction: 0.30
   min_oos_closed_trades: 30
   min_oos_expectancy: 0.0
@@ -81,11 +81,13 @@ backtest:
   initial_balance: 10000
   volume: 0.01
   slippage_points: 1.0
-  commission_per_lot_round_trip: 0.0
+  # Provisional backtesting assumption (USD/lot round trip); NOT verified Deriv/Exness pricing
+  # until the exact account tier and instrument conditions are confirmed.
+  commission_per_lot_round_trip: 7.0
   max_open_positions: 1
   bootstrap_samples: 500
   monte_carlo_runs: 500
-  hypotheses: 1
+  hypotheses: 2
 
 database:
   name: alif.db

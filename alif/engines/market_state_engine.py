@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from domain.candle import Candle
 from domain.market_state import MarketState
 from engines.atr_engine import ATREngine
-from engines.session_engine import SessionEngine
+from engines.timezone_aware_session_engine import TimezoneAwareSessionEngine
 from engines.swing_engine import SwingEngine
 
 
@@ -13,11 +13,11 @@ class MarketStateEngine:
     def __init__(
         self,
         atr_engine: ATREngine | None = None,
-        session_engine: SessionEngine | None = None,
+        session_engine: TimezoneAwareSessionEngine | None = None,
         swing_engine: SwingEngine | None = None,
     ) -> None:
         self.atr_engine = atr_engine or ATREngine()
-        self.session_engine = session_engine or SessionEngine()
+        self.session_engine = session_engine or TimezoneAwareSessionEngine()
         self.swing_engine = swing_engine or SwingEngine()
 
     def build(
@@ -55,4 +55,5 @@ class MarketStateEngine:
             atr=atr,
             session=self.session_engine.determine_session(as_of),
             swings=tuple(swings),
+            atr_values=tuple(atr_values),
         )

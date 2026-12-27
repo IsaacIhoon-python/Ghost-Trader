@@ -1,7 +1,7 @@
 import json
 from datetime import datetime
 
-from domain.enums import LiquidityType
+from domain.enums import LiquidityStatus, LiquidityType
 from domain.liquidity import LiquidityLevel
 from domain.liquidity_cluster import LiquidityCluster
 from domain.liquidity_report import LiquidityReport
@@ -19,16 +19,18 @@ class LiquidityRepository:
                 """
                 INSERT INTO liquidity_levels (
                     liquidity_id, symbol, timeframe, liquidity_type, price, created_at,
-                    source_swing_ids, strength, freshness_factor, cluster_strength,
-                    liquidity_score, cluster_id, is_active
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    confirmed_at, source_swing_ids, strength, freshness_factor,
+                    cluster_strength, liquidity_score, cluster_id, is_active, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(liquidity_id) DO UPDATE SET
                     price=excluded.price, created_at=excluded.created_at,
+                    confirmed_at=excluded.confirmed_at,
                     source_swing_ids=excluded.source_swing_ids, strength=excluded.strength,
                     freshness_factor=excluded.freshness_factor,
                     cluster_strength=excluded.cluster_strength,
                     liquidity_score=excluded.liquidity_score,
-                    cluster_id=excluded.cluster_id, is_active=excluded.is_active
+                    cluster_id=excluded.cluster_id, is_active=excluded.is_active,
+                    status=excluded.status
                 """,
                 [self._level_row(level) for level in report.levels],
             )
@@ -60,9 +62,10 @@ class LiquidityRepository:
     def _level_row(level: LiquidityLevel) -> tuple:
         return (
             level.liquidity_id, level.symbol, level.timeframe, level.liquidity_type.value,
-            level.price, level.created_at.isoformat(), json.dumps(level.source_swing_ids),
-            level.strength, level.freshness_factor, level.cluster_strength,
-            level.liquidity_score, level.cluster_id, int(level.is_active),
+            level.price, level.created_at.isoformat(), level.knowable_at.isoformat(),
+            json.dumps(level.source_swing_ids), level.strength, level.freshness_factor,
+            level.cluster_strength, level.liquidity_score, level.cluster_id,
+            int(level.is_active), level.status.value,
         )
 
     @staticmethod
@@ -75,12 +78,17 @@ class LiquidityRepository:
 
     @staticmethod
     def _to_level(row) -> LiquidityLevel:
+        created_at = datetime.fromisoformat(row["created_at"])
+        confirmed_raw = row["confirmed_at"] if "confirmed_at" in row.keys() else None
+        status_raw = row["status"] if "status" in row.keys() and row["status"] else "ACTIVE"
         return LiquidityLevel(
             liquidity_id=row["liquidity_id"], symbol=row["symbol"], timeframe=row["timeframe"],
             liquidity_type=LiquidityType(row["liquidity_type"]), price=row["price"],
-            created_at=datetime.fromisoformat(row["created_at"]),
+            created_at=created_at,
+            confirmed_at=created_at if confirmed_raw is None else datetime.fromisoformat(confirmed_raw),
             source_swing_ids=tuple(json.loads(row["source_swing_ids"])),
             strength=row["strength"], freshness_factor=row["freshness_factor"],
             cluster_strength=row["cluster_strength"], liquidity_score=row["liquidity_score"],
             cluster_id=row["cluster_id"], is_active=bool(row["is_active"]),
+            status=LiquidityStatus(status_raw),
         )

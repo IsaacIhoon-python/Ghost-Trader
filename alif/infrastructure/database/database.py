@@ -72,16 +72,24 @@ class Database:
                 liquidity_type TEXT NOT NULL,
                 price REAL NOT NULL,
                 created_at TEXT NOT NULL,
+                confirmed_at TEXT,
                 source_swing_ids TEXT NOT NULL,
                 strength REAL NOT NULL,
                 freshness_factor REAL NOT NULL,
                 cluster_strength REAL NOT NULL,
                 liquidity_score REAL NOT NULL,
                 cluster_id TEXT,
-                is_active INTEGER NOT NULL
+                is_active INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'ACTIVE'
             )
             """
         )
+        liquidity_columns = {row[1] for row in cursor.execute("PRAGMA table_info(liquidity_levels)")}
+        if "confirmed_at" not in liquidity_columns:
+            cursor.execute("ALTER TABLE liquidity_levels ADD COLUMN confirmed_at TEXT")
+        if "status" not in liquidity_columns:
+            cursor.execute("ALTER TABLE liquidity_levels ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE'")
+        cursor.execute("UPDATE liquidity_levels SET confirmed_at = created_at WHERE confirmed_at IS NULL")
 
         cursor.execute(
             """

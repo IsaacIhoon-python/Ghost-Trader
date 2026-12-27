@@ -12,7 +12,7 @@ from domain.liquidity_event import LiquidityEvent
 from domain.post_mortem import PostMortemBucket, PostMortemStudy
 from domain.trade import SimulatedTrade
 from engines.atr_engine import ATREngine
-from engines.session_engine import SessionEngine
+from engines.timezone_aware_session_engine import TimezoneAwareSessionEngine
 
 
 class OOSPostMortemEngine:
@@ -25,7 +25,7 @@ class OOSPostMortemEngine:
             raise ValueError("ATR period must be positive.")
         self.atr_period = atr_period
         self._atr_engine = ATREngine()
-        self._session_engine = SessionEngine()
+        self._session_engine = TimezoneAwareSessionEngine()
 
     def analyze(
         self,

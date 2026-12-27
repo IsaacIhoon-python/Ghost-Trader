@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from math import inf
+from math import erfc, sqrt
 from random import Random
 
 from domain.trade import SimulatedTrade
@@ -64,3 +64,26 @@ def monte_carlo_terminal_equity(
     random = Random(seed)
     terminal = sorted(initial_balance + sum(random.choice(pnl) for _ in pnl) for _ in range(runs))
     return terminal[int(runs * 0.05)], terminal[max(0, int(runs * 0.95) - 1)]
+
+
+def bonferroni_alpha(hypotheses: int, base_alpha: float = 0.05) -> float:
+    if hypotheses < 1:
+        raise ValueError("Hypothesis count must be at least 1.")
+    if not 0.0 < base_alpha < 1.0:
+        raise ValueError("Base alpha must be strictly between 0 and 1.")
+    return base_alpha / hypotheses
+
+
+def expectancy_z_test(trades: list[SimulatedTrade]) -> tuple[float, float] | None:
+    """Two-sided large-sample z-test of H0: mean trade net PnL == 0."""
+    pnl = [trade.net_pnl for trade in trades if trade.exit_price is not None and not trade.ambiguous]
+    n = len(pnl)
+    if n < 2:
+        return None
+    mean = sum(pnl) / n
+    variance = sum((value - mean) ** 2 for value in pnl) / (n - 1)
+    if variance <= 0:
+        return None
+    z_stat = mean / sqrt(variance / n)
+    p_value = erfc(abs(z_stat) / sqrt(2.0))
+    return z_stat, p_value

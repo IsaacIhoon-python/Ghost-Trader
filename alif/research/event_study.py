@@ -46,7 +46,7 @@ class EventStudyEngine:
 
     def _event_for_level(self, state: MarketState, level: LiquidityLevel, atr_values) -> LiquidityEvent | None:
         start = next(
-            (index for index, candle in enumerate(state.candles) if candle.timestamp > level.created_at),
+            (index for index, candle in enumerate(state.candles) if candle.timestamp > level.knowable_at),
             None,
         )
         if start is None:
