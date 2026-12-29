@@ -533,3 +533,80 @@ def test_rolling_walk_forward_and_multiple_testing_stats():
     z_result = expectancy_z_test(trades)
     assert z_result is not None
     assert z_result[0] > 0 and z_result[1] < 0.025
+
+
+def test_event_study_rejects_inverted_stop_when_bos_closes_past_sweep_extreme():
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    # Level at 100.0; candle 2 sweeps low (99.0) and closes at 100.5.
+    # Candles 3-5 drift lower; candle 5 closes at 97.0 (still > prev 3 highs? No, test SHORT mirror cleanly).
+    # Construct SHORT sweep at index 2 (high=102, close=99.5), then huge bullish BOS at index 5 closing at 105 > sweep.high (102).
+    candles = [
+        candle(start, 100.0, 98.0, 99.0),
+        candle(start + timedelta(minutes=5), 100.0, 98.5, 99.5),
+        candle(start + timedelta(minutes=10), 102.0, 99.0, 99.5, 100.0),  # SHORT sweep of 100.0 (sweep.high=102)
+        candle(start + timedelta(minutes=15), 100.0, 99.0, 99.5, 99.5),
+        candle(start + timedelta(minutes=20), 100.0, 99.0, 99.5, 99.5),
+        candle(start + timedelta(minutes=25), 99.0, 94.0, 95.0, 99.0),   # valid downward BOS below 99.0
+        candle(start + timedelta(minutes=30), 96.0, 93.0, 94.0, 95.0),
+    ]
+    # Now build a LONG sweep where BOS closes BELOW sweep.low is impossible via 3-bar high break,
+    # unless the 3 prior highs are BELOW sweep.low (exactly what happens on volatile gold reversals!).
+    long_candles = [
+        candle(start, 105.0, 95.0, 100.0),
+        candle(start + timedelta(minutes=5), 101.0, 99.0, 100.5),
+        candle(start + timedelta(minutes=10), 101.0, 98.0, 100.5, 99.0),  # LONG sweep of 100.0 (sweep.low=98.0)
+        candle(start + timedelta(minutes=15), 97.0, 90.0, 92.0, 97.0),    # plunges below sweep.low
+        candle(start + timedelta(minutes=20), 93.0, 90.0, 91.0, 92.0),
+        candle(start + timedelta(minutes=25), 93.0, 90.0, 91.0, 91.0),
+        candle(start + timedelta(minutes=30), 96.0, 91.0, 95.0, 91.5),    # 3-bar high break at 95.0, BELOW sweep.low (98.0)!
+        candle(start + timedelta(minutes=35), 99.0, 94.0, 98.0, 95.0),
+    ]
+    level = LiquidityLevel(
+        liquidity_id="long-inverted",
+        symbol="XAUUSD",
+        timeframe="M5",
+        liquidity_type=LiquidityType.SWING_LOW,
+        price=100.0,
+        created_at=start,
+        confirmed_at=start,
+        source_swing_ids=(),
+        strength=1.0,
+    )
+    events = EventStudyEngine(
+        EventStudyConfig(outcome_bars=10, entry_requires_structure=True, displacement_atr=0.0, atr_period=2)
+    ).analyze(state(long_candles, atr_value=2.0), (level,))
+    assert events == []
+
+
+def test_backtester_rejects_inverted_sl_tp_geometry():
+    from domain.liquidity_event import LiquidityEvent
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    candles = (candle(start, 101.0, 99.0, 100.0), candle(start + timedelta(minutes=5), 106.0, 100.0, 105.0))
+    bad_event = LiquidityEvent(
+        event_id="bad-sl-tp",
+        liquidity_id="lvl",
+        symbol="XAUUSD",
+        timeframe="M5",
+        direction=TradeDirection.LONG,
+        touched_at=start,
+        taken_at=start,
+        swept_at=start,
+        first_known_at=start,
+        entry_price=95.0,
+        stop_price=98.0,
+        target_price=98.0,
+        structure_at=start,
+        structure_type=None,
+        outcome_status=EventOutcomeStatus.OPEN,
+        observed_until=candles[-1].timestamp,
+        mfe=0.0,
+        mae=0.0,
+        time_to_target_seconds=None,
+        time_to_invalidation_seconds=None,
+        path_type=None,
+    )
+    contract = ContractSpec("XAUUSD", point=0.01, contract_size=100.0, volume_min=0.01, volume_max=10.0, volume_step=0.01, leverage=1000)
+    trade = EventDrivenBacktester(BacktestConfig(volume=0.01, slippage_points=0.0, commission_per_lot_round_trip=0.0)).run(candles, [bad_event], contract)[0]
+    assert trade.outcome == "REJECTED_GEOMETRY"
+    assert trade.exit_price is None

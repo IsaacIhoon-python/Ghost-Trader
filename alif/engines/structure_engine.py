@@ -13,9 +13,11 @@ class StructureEngine:
         direction: TradeDirection,
         atr: float,
         displacement_atr: float,
+        end_index: int | None = None,
     ) -> StructureBreak | None:
         start = max(sweep_index + 1, 3)
-        for index in range(start, len(candles)):
+        stop = len(candles) if end_index is None else min(len(candles), end_index + 1)
+        for index in range(start, stop):
             candle = candles[index]
             previous = candles[index - 3 : index]
             displacement = candle.body_size >= atr * displacement_atr

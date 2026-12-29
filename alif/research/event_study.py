@@ -1,3 +1,4 @@
+from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass
 from hashlib import sha256
@@ -36,35 +37,52 @@ class EventStudyEngine:
         self.atr_engine = ATREngine()
 
     def analyze(self, state: MarketState, levels: tuple[LiquidityLevel, ...]) -> list[LiquidityEvent]:
-        atr_values = self.atr_engine.wilder_values(list(state.candles), self.config.atr_period)
+        candles = state.candles
+        atr_values = self.atr_engine.wilder_values(list(candles), self.config.atr_period)
+        timestamps = [candle.timestamp for candle in candles]
         events = []
         for level in levels:
-            event = self._event_for_level(state, level, atr_values)
+            event = self._event_for_level(state, level, atr_values, timestamps)
             if event is not None:
                 events.append(event)
         return events
 
-    def _event_for_level(self, state: MarketState, level: LiquidityLevel, atr_values) -> LiquidityEvent | None:
-        start = next(
-            (index for index, candle in enumerate(state.candles) if candle.timestamp > level.knowable_at),
-            None,
-        )
-        if start is None:
+    def _event_for_level(
+        self,
+        state: MarketState,
+        level: LiquidityLevel,
+        atr_values,
+        timestamps: list,
+    ) -> LiquidityEvent | None:
+        candles = state.candles
+        start = bisect_right(timestamps, level.knowable_at)
+        if start >= len(candles):
             return None
         direction = TradeDirection.LONG if level.side == "LOW" else TradeDirection.SHORT
+        price = level.price
         touched_at = taken_at = None
-        for index in range(start, len(state.candles)):
-            candle = state.candles[index]
-            if touched_at is None and candle.low <= level.price <= candle.high:
-                touched_at = candle.timestamp
-            taken = candle.low < level.price if direction is TradeDirection.LONG else candle.high > level.price
-            if taken:
-                taken_at = taken_at or candle.timestamp
-                swept = candle.close > level.price if direction is TradeDirection.LONG else candle.close < level.price
-                if swept:
-                    return self._measure_sweep(
-                        state, level, direction, touched_at or candle.timestamp, taken_at, index, atr_values
-                    )
+        if direction is TradeDirection.LONG:
+            for index in range(start, len(candles)):
+                candle = candles[index]
+                if touched_at is None and candle.low <= price <= candle.high:
+                    touched_at = candle.timestamp
+                if candle.low < price:
+                    taken_at = taken_at or candle.timestamp
+                    if candle.close > price:
+                        return self._measure_sweep(
+                            state, level, direction, touched_at or candle.timestamp, taken_at, index, atr_values
+                        )
+        else:
+            for index in range(start, len(candles)):
+                candle = candles[index]
+                if touched_at is None and candle.low <= price <= candle.high:
+                    touched_at = candle.timestamp
+                if candle.high > price:
+                    taken_at = taken_at or candle.timestamp
+                    if candle.close < price:
+                        return self._measure_sweep(
+                            state, level, direction, touched_at or candle.timestamp, taken_at, index, atr_values
+                        )
         return None
 
     def _measure_sweep(self, state, level, direction, touched_at, taken_at, sweep_index, atr_values):
@@ -74,11 +92,12 @@ class EventStudyEngine:
         if sweep_atr is None:
             return None
         structure = self.structure.first_break_after(
-            state.candles[: structure_search_end + 1],
+            state.candles,
             sweep_index,
             direction,
             sweep_atr,
             self.config.displacement_atr,
+            end_index=structure_search_end,
         )
         # A structure-confirmed strategy cannot enter at the earlier sweep.
         if self.config.entry_requires_structure:
@@ -96,8 +115,10 @@ class EventStudyEngine:
             return None
         buffer = entry_atr * self.config.stop_buffer_atr
         stop = sweep.low - buffer if direction is TradeDirection.LONG else sweep.high + buffer
-        risk = abs(entry - stop)
-        if risk == 0:
+        # Directional risk must be strictly positive; otherwise a delayed BOS
+        # entry has already closed past the sweep invalidation level.
+        risk = (entry - stop) if direction is TradeDirection.LONG else (stop - entry)
+        if risk <= 0:
             return None
         target = entry + risk * self.config.target_r_multiple if direction is TradeDirection.LONG else entry - risk * self.config.target_r_multiple
         end_index = min(len(state.candles) - 1, entry_index + self.config.outcome_bars)

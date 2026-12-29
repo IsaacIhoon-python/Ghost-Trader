@@ -55,6 +55,13 @@ class EventDrivenBacktester:
         entry = event.entry_price + (spread / 2 + slippage if direction is TradeDirection.LONG else -(spread / 2 + slippage))
         margin = contract.contract_size * self.config.volume * entry / contract.leverage
         commission = self.config.volume * self.config.commission_per_lot_round_trip
+        invalid_geometry = (
+            direction is TradeDirection.LONG and not (event.stop_price < entry < event.target_price)
+        ) or (
+            direction is TradeDirection.SHORT and not (event.target_price < entry < event.stop_price)
+        )
+        if invalid_geometry:
+            return SimulatedTrade(event.event_id, direction, event.first_known_at, None, entry, None, event.stop_price, event.target_price, 0.0, 0.0, 0.0, margin, "REJECTED_GEOMETRY")
         if margin > equity:
             return SimulatedTrade(event.event_id, direction, event.first_known_at, None, entry, None, event.stop_price, event.target_price, 0.0, 0.0, 0.0, margin, "REJECTED_MARGIN")
         for candle in candles[signal_index + 1 :]:
