@@ -81,9 +81,10 @@ backtest:
   initial_balance: 10000
   volume: 0.01
   slippage_points: 1.0
-  # Provisional backtesting assumption (USD/lot round trip); NOT verified Deriv/Exness pricing
-  # until the exact account tier and instrument conditions are confirmed.
-  commission_per_lot_round_trip: 7.0
+  # Verified against Deriv-Demo MT5 Standard (CFDs | Standard, 10,000 USD, floating spread,
+  # Filling=FOK, Stops level=20 pts, Swap long=-45 / short=20 pts): commission-free (0.0 USD/lot).
+  # Note: Swap financing and Deriv Zero Spread / Exness Raw commission tiers are separate.
+  commission_per_lot_round_trip: 0.0
   max_open_positions: 1
   bootstrap_samples: 500
   monte_carlo_runs: 500
