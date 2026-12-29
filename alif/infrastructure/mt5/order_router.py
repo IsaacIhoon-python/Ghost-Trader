@@ -40,6 +40,7 @@ class MT5OrderRouter:
         self._validate_volume(intent.volume, info)
         price = tick.ask if intent.direction is TradeDirection.LONG else tick.bid
         self._validate_protection(intent, price)
+        self._validate_stops_level(intent, price, info)
         filling_mode = select_filling_mode(self.mt5, int(getattr(info, "filling_mode", 0)))
         request = {
             "action": self.mt5.TRADE_ACTION_DEAL,
@@ -107,3 +108,21 @@ class MT5OrderRouter:
             raise ExecutionBlocked("A long order requires stop < current price < target.")
         if intent.direction is TradeDirection.SHORT and not intent.take_profit < price < intent.stop_loss:
             raise ExecutionBlocked("A short order requires target < current price < stop.")
+
+    @staticmethod
+    def _validate_stops_level(intent: MarketOrderIntent, price: float, info) -> None:
+        stops_level = int(getattr(info, "trade_stops_level", 0) or 0)
+        point = float(getattr(info, "point", 0.0) or 0.0)
+        if stops_level <= 0 or point <= 0:
+            return
+        min_distance = stops_level * point
+        sl_distance = abs(price - intent.stop_loss)
+        tp_distance = abs(intent.take_profit - price)
+        if sl_distance + 1e-12 < min_distance:
+            raise ExecutionBlocked(
+                f"Stop-loss distance ({sl_distance:.5f}) is below broker stops_level ({min_distance:.5f})."
+            )
+        if tp_distance + 1e-12 < min_distance:
+            raise ExecutionBlocked(
+                f"Take-profit distance ({tp_distance:.5f}) is below broker stops_level ({min_distance:.5f})."
+            )

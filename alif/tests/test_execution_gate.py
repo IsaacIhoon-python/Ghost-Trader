@@ -74,7 +74,15 @@ class FakeBrokerMT5:
         return type(
             "Info",
             (),
-            {"visible": True, "volume_min": 0.01, "volume_max": 10.0, "volume_step": 0.01, "filling_mode": self._filling_mode},
+            {
+                "visible": True,
+                "volume_min": 0.01,
+                "volume_max": 10.0,
+                "volume_step": 0.01,
+                "filling_mode": self._filling_mode,
+                "point": 0.01,
+                "trade_stops_level": 20,
+            },
         )()
 
     def symbol_info_tick(self, symbol):
@@ -93,3 +101,14 @@ def test_router_discovers_filling_mode_and_refuses_non_demo_accounts() -> None:
 
     with pytest.raises(ExecutionBlocked, match="non-demo"):
         MT5OrderRouter(FakeBrokerMT5(trade_mode=2, filling_mode=2)).preflight(permit, intent)
+
+
+def test_router_enforces_broker_stops_level_distance() -> None:
+    permit = ExecutionPermit(True, "demo", "locked-v2", "snap", STAMP, "ok")
+    too_close_sl = MarketOrderIntent("setup", "XAUUSD", TradeDirection.LONG, 0.01, 3909.90, 3920.0)
+    too_close_tp = MarketOrderIntent("setup", "XAUUSD", TradeDirection.LONG, 0.01, 3900.0, 3910.10)
+
+    with pytest.raises(ExecutionBlocked, match="Stop-loss distance"):
+        MT5OrderRouter(FakeBrokerMT5(trade_mode=0, filling_mode=1)).preflight(permit, too_close_sl)
+    with pytest.raises(ExecutionBlocked, match="Take-profit distance"):
+        MT5OrderRouter(FakeBrokerMT5(trade_mode=0, filling_mode=1)).preflight(permit, too_close_tp)
