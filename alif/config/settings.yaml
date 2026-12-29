@@ -68,6 +68,7 @@ signal_selection:
   min_liquidity_score: 0.50
   require_structure: true
   allowed_sessions:
+    - ASIA
     - LONDON
     - OVERLAP
     - NEW_YORK
