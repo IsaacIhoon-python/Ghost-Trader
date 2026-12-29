@@ -1,8 +1,9 @@
-"""Read-only validator and pre-registration CLI for xauusd-h1-stale-breakout-v1.
+"""Read-only validator and pre-registration CLI for stale breakout candidates.
 
 Usage:
-    python -m app.h1_breakout_validator --pre-register
-    python -m app.h1_breakout_validator
+    python -m app.h1_breakout_validator --preset h1-5d
+    python -m app.h1_breakout_validator --preset h4-20d --pre-register
+    python -m app.h1_breakout_validator --preset h4-20d
 
 This command is strictly read-only with respect to broker state and never routes orders.
 """
@@ -28,16 +29,50 @@ HISTORY_BARS = 40_000
 MIN_OOS_TRADES = 30
 MIN_OOS_EXPECTANCY = 0.0
 
+PRESETS: dict[str, dict] = {
+    "h1-5d": {
+        "hypothesis_id": "xauusd-h1-stale-breakout-v1",
+        "history_bars": 40_000,
+        "boundary_hours": 1,
+        "source_study_id": "h1-40k-forensic-2026-12-29",
+        "config": StaleBreakoutConfig(),
+        "rationale": (
+            "Cross-timeframe H1 (40k bars, 2020-2026) and H4 (10k bars, 2020-2026) research found "
+            "monotonic positive continuation expectancy on close-beyond breaks of aged swings (>=5d) "
+            "with verified Deriv-Demo Standard costs and swaps; beats 97/100 random trials with zero look-ahead."
+        ),
+    },
+    "h4-20d": {
+        "hypothesis_id": "xauusd-h4-stale-breakout-v1",
+        "history_bars": 10_000,
+        "boundary_hours": 4,
+        "source_study_id": "h1-h4-portfolio-2026-12-29",
+        "config": StaleBreakoutConfig(timeframe="H4", min_age_hours=480.0, max_hold_bars=60),
+        "rationale": (
+            "Cross-timeframe H4 confirmation (10k bars, 2020-2026) of the aged-swing breakout rule: "
+            "7/7 positive calendar years, maxDD 9.6R, mean_R=+0.199, monthly R correlation +0.329 with H1(5d)."
+        ),
+    },
+}
+
+
+def next_timeframe_boundary(now: datetime, boundary_hours: int = 1) -> datetime:
+    """Return a strictly future UTC boundary aligned to ``boundary_hours``."""
+    if boundary_hours < 1 or 24 % boundary_hours != 0:
+        raise ValueError("boundary_hours must divide 24 evenly.")
+    current = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    step = boundary_hours - (current.hour % boundary_hours)
+    return current + timedelta(hours=step)
+
 
 def next_h1_boundary(now: datetime) -> datetime:
     """Return a strictly future UTC top-of-hour boundary so no bar is pre-observed."""
-    current = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    return current + timedelta(hours=1)
+    return next_timeframe_boundary(now, 1)
 
 
-def _payload(symbol: str, config: StaleBreakoutConfig) -> dict:
+def _payload(hypothesis_id: str, symbol: str, config: StaleBreakoutConfig) -> dict:
     return {
-        "strategy_version": HYPOTHESIS_ID,
+        "strategy_version": hypothesis_id,
         "symbol": symbol,
         "config": asdict(config),
     }
@@ -76,34 +111,35 @@ def _summarize(label: str, trades: list[StaleBreakoutTrade]) -> str:
     )
 
 
-def _register(repo: PreRegistrationRepository, symbol: str, config: StaleBreakoutConfig) -> PreRegistration:
-    existing = repo.get(HYPOTHESIS_ID)
+def _register(repo: PreRegistrationRepository, symbol: str, preset: dict) -> PreRegistration:
+    hypothesis_id = preset["hypothesis_id"]
+    existing = repo.get(hypothesis_id)
     if existing is not None:
         return existing
-    serialized = json.dumps(_payload(symbol, config), sort_keys=True, separators=(",", ":"))
+    config = preset["config"]
+    serialized = json.dumps(_payload(hypothesis_id, symbol, config), sort_keys=True, separators=(",", ":"))
     registration = PreRegistration(
-        hypothesis_id=HYPOTHESIS_ID,
+        hypothesis_id=hypothesis_id,
         parent_experiment_id=PARENT_EXPERIMENT_ID,
-        source_study_id="h1-40k-forensic-2026-12-29",
+        source_study_id=preset["source_study_id"],
         config_hash=sha256(serialized.encode("utf-8")).hexdigest(),
         config_payload=serialized,
-        evaluation_start_at=next_h1_boundary(datetime.now(timezone.utc)),
+        evaluation_start_at=next_timeframe_boundary(datetime.now(timezone.utc), preset["boundary_hours"]),
         min_oos_closed_trades=MIN_OOS_TRADES,
         min_oos_expectancy=MIN_OOS_EXPECTANCY,
-        rationale=(
-            "Cross-timeframe H1 (40k bars, 2020-2026) and H4 (10k bars, 2020-2026) research found "
-            "monotonic positive continuation expectancy on close-beyond breaks of aged swings (>=5d) "
-            "with verified Deriv-Demo Standard costs and swaps; beats 97/100 random trials with zero look-ahead."
-        ),
+        rationale=preset["rationale"],
         created_at=datetime.now(timezone.utc),
     )
     return repo.lock_or_get(registration)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Read-only H1 stale breakout validator.")
+    parser = argparse.ArgumentParser(description="Read-only stale breakout validator.")
+    parser.add_argument("--preset", choices=sorted(PRESETS), default="h1-5d", help="Strategy preset to validate.")
     parser.add_argument("--pre-register", action="store_true", help="Lock a strictly future forward-OOS protocol.")
     args = parser.parse_args()
+    preset = PRESETS[args.preset]
+    hypothesis_id = preset["hypothesis_id"]
 
     bootstrap = Bootstrap()
     connector = None
@@ -111,10 +147,9 @@ def main() -> None:
         bootstrap.initialize()
         repo = PreRegistrationRepository(bootstrap.database.connection)
         symbol = bootstrap.config["trading"]["symbol"]
-        default_config = StaleBreakoutConfig()
 
         if args.pre_register:
-            reg = _register(repo, symbol, default_config)
+            reg = _register(repo, symbol, preset)
             print("PRE-REGISTRATION LOCKED")
             print("=" * 86)
             print(f"hypothesis={reg.hypothesis_id} start={reg.evaluation_start_at.isoformat()}")
@@ -123,9 +158,11 @@ def main() -> None:
             print("Research only: execution remains disabled.")
             return
 
-        reg = repo.get(HYPOTHESIS_ID)
+        reg = repo.get(hypothesis_id)
         if reg is None:
-            raise RuntimeError("Pre-register first with: python -m app.h1_breakout_validator --pre-register")
+            raise RuntimeError(
+                f"Pre-register first with: python -m app.h1_breakout_validator --preset {args.preset} --pre-register"
+            )
         if sha256(reg.config_payload.encode("utf-8")).hexdigest() != reg.config_hash:
             raise RuntimeError("Pre-registration payload hash mismatch; validation refused.")
         frozen = json.loads(reg.config_payload)
@@ -135,7 +172,9 @@ def main() -> None:
         connector = MT5Connector(bootstrap.config.get("mt5", {}).get("terminal_path"))
         connector.initialize()
         resolved = connector.discover_symbol(symbol)
-        candles = connector.get_available_historical_candles(resolved, config.timeframe, max_count=HISTORY_BARS, page_size=10_000)
+        candles = connector.get_available_historical_candles(
+            resolved, config.timeframe, max_count=preset["history_bars"], page_size=10_000
+        )
         contract = connector.get_contract_spec(resolved)
 
         state = MarketStateEngine().build(
@@ -153,7 +192,7 @@ def main() -> None:
             and forward_exp is not None
             and forward_exp >= reg.min_oos_expectancy
         )
-        print("H1 STALE BREAKOUT VALIDATOR")
+        print(f"{config.timeframe} STALE BREAKOUT VALIDATOR")
         print("=" * 86)
         print(f"hypothesis={reg.hypothesis_id} symbol={resolved} bars={len(candles)} start={cutoff.isoformat()}")
         print(f"window={candles[0].timestamp.isoformat()} .. {candles[-1].timestamp.isoformat()}")

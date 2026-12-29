@@ -108,7 +108,11 @@ def test_simulation_marks_same_bar_sl_tp_as_ambiguous() -> None:
 
 
 def test_next_h1_boundary_is_strictly_in_the_future() -> None:
+    from app.h1_breakout_validator import next_timeframe_boundary
+
     now = datetime(2026, 12, 29, 22, 45, 13, tzinfo=UTC)
     assert next_h1_boundary(now) == datetime(2026, 12, 29, 23, 0, tzinfo=UTC)
     exact_hour = datetime(2026, 12, 29, 23, 0, tzinfo=UTC)
     assert next_h1_boundary(exact_hour) == datetime(2026, 12, 30, 0, 0, tzinfo=UTC)
+    assert next_timeframe_boundary(now, 4) == datetime(2026, 12, 30, 0, 0, tzinfo=UTC)
+    assert next_timeframe_boundary(datetime(2026, 12, 29, 20, 0, tzinfo=UTC), 4) == datetime(2026, 12, 30, 0, 0, tzinfo=UTC)
