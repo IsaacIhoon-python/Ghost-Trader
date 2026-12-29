@@ -46,14 +46,33 @@ class LiquidityEngine:
         levels += self.equal_lows.detect(state, self.config.equal_tolerance_atr)
         levels += self.daily.detect(state, self.config.daily_lookback_days)
         levels += self.weekly.detect(state, self.config.weekly_lookback_weeks)
+        atr_at = self._build_atr_lookup(state) if state.atr_values else None
         levels, clusters = self.cluster_engine.cluster(
             levels,
             state.atr.value,
             self.config.cluster_distance_atr,
-            atr_at=state.causal_atr_at if state.atr_values else None,
+            atr_at=atr_at,
         )
         scored = [self._score(level, state) for level in levels]
         return LiquidityReport(levels=tuple(scored), clusters=tuple(clusters))
+
+    @staticmethod
+    def _build_atr_lookup(state: MarketState):
+        from bisect import bisect_right
+
+        timestamps = [c.timestamp for c in state.candles]
+        atr_values = state.atr_values
+        cache: dict[object, float | None] = {}
+
+        def lookup(ts):
+            if ts in cache:
+                return cache[ts]
+            idx = bisect_right(timestamps, ts) - 1
+            val = None if idx < 0 else atr_values[idx]
+            cache[ts] = val
+            return val
+
+        return lookup
 
     @staticmethod
     def _swing_levels(state):

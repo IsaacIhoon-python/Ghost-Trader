@@ -1,3 +1,4 @@
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -29,9 +30,5 @@ class MarketState:
         """
         if not self.atr_values:
             return self.atr.value
-        candidate: float | None = None
-        for candle, value in zip(self.candles, self.atr_values):
-            if candle.timestamp > timestamp:
-                break
-            candidate = value
-        return candidate
+        idx = bisect_right([candle.timestamp for candle in self.candles], timestamp) - 1
+        return None if idx < 0 else self.atr_values[idx]
