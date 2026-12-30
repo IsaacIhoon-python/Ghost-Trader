@@ -89,3 +89,61 @@ def test_demo_harness_rejects_non_demo_or_blocked_profiles() -> None:
 
     with pytest.raises(ExecutionBlocked, match="disabled"):
         DemoExecutionTestEngine().require_demo_ready(profile, blocked)
+
+
+def test_daily_equity_baseline_persists_first_seen_equity_per_utc_day() -> None:
+    database = Database(":memory:")
+    database.connect()
+    database.initialize()
+    repository = ExecutionSafetyRepository(database.connection)
+
+    first = repository.get_or_record_daily_start_equity(STAMP.date(), 10_000.0, STAMP)
+    later = repository.get_or_record_daily_start_equity(STAMP.date(), 9_850.0, STAMP)
+    next_day = repository.get_or_record_daily_start_equity((STAMP.date().replace(day=4)), 9_850.0, STAMP)
+
+    assert first == 10_000.0
+    assert later == 10_000.0
+    assert next_day == 9_850.0
+
+
+def test_reconcile_pending_uses_persisted_baseline_and_skips_rejected() -> None:
+    class MonitorMT5:
+        def account_info(self):
+            return type("Account", (), {"equity": 9_920.0})()
+
+        def symbol_info_tick(self, symbol):
+            return type("Tick", (), {"ask": 3555.16, "bid": 3555.00})()
+
+        def symbol_info(self, symbol):
+            return type("Info", (), {"point": 0.01})()
+
+        def history_deals_get(self, start, end):
+            return (type("Deal", (), {"profit": -80.0, "commission": 0.0, "swap": 0.0})(),)
+
+        def positions_get(self, symbol):
+            return (type("Position", (), {"ticket": 11, "comment": "ALIF:setup-open"})(),)
+
+        def orders_get(self, symbol):
+            return ()
+
+    database = Database(":memory:")
+    database.connect()
+    database.initialize()
+    repository = ExecutionSafetyRepository(database.connection)
+    repository.get_or_record_daily_start_equity(STAMP.date(), 10_000.0, STAMP)
+    repository.claim_setup("setup-open", STAMP)
+    repository.mark_setup("setup-open", "SUBMITTED", 11, STAMP)
+    repository.claim_setup("setup-bad", STAMP)
+    repository.mark_setup("setup-bad", "REJECTED", None, STAMP)
+
+    monitor = MT5ExecutionMonitor(MonitorMT5())
+    snapshot = monitor.risk_snapshot("XAUUSD", now=STAMP, safety_repository=repository)
+    reconciliations = monitor.reconcile_pending("XAUUSD", repository)
+
+    assert snapshot.daily_start_equity == 10_000.0
+    assert snapshot.realized_pnl_today == -80.0
+    assert round(snapshot.spread_points, 2) == 16.0
+    assert len(reconciliations) == 1
+    assert reconciliations[0].setup_id == "setup-open"
+    assert reconciliations[0].matched
+    assert reconciliations[0].open_position_tickets == (11,)

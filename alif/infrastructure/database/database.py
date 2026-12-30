@@ -378,6 +378,15 @@ class Database:
             """
         )
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_execution_audit_setup ON execution_audit(setup_id, occurred_at)")
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS daily_equity_baselines (
+                trading_date TEXT PRIMARY KEY,
+                start_equity REAL NOT NULL,
+                recorded_at TEXT NOT NULL
+            )
+            """
+        )
 
         self.connection.commit()
 

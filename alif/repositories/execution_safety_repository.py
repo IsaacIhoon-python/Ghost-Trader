@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
 from domain.execution_safety import ExecutionAuditRecord
@@ -49,3 +49,34 @@ class ExecutionSafetyRepository:
                 (record.audit_id, record.occurred_at.isoformat(), record.setup_id, record.event_type, record.detail, record.broker_ticket),
             )
         return record
+
+    def get_or_record_daily_start_equity(
+        self, trading_date: date, current_equity: float, now: datetime | None = None
+    ) -> float:
+        """Persist the first observed equity for a UTC trading date and never overwrite it."""
+        if current_equity <= 0:
+            raise ValueError("Current equity must be positive to record a daily baseline.")
+        date_key = trading_date.isoformat()
+        recorded_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+        with self.connection:
+            self.connection.execute(
+                """INSERT INTO daily_equity_baselines(trading_date, start_equity, recorded_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(trading_date) DO NOTHING""",
+                (date_key, float(current_equity), recorded_at),
+            )
+        row = self.connection.execute(
+            "SELECT start_equity FROM daily_equity_baselines WHERE trading_date = ?",
+            (date_key,),
+        ).fetchone()
+        return float(row["start_equity"])
+
+    def pending_intents(self) -> list[dict]:
+        """Return RESERVED or SUBMITTED intents requiring broker reconciliation after restart."""
+        rows = self.connection.execute(
+            """SELECT setup_id, status, created_at, updated_at, broker_ticket
+            FROM execution_intents
+            WHERE status IN ('RESERVED', 'SUBMITTED')
+            ORDER BY created_at, setup_id"""
+        ).fetchall()
+        return [dict(row) for row in rows]

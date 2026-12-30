@@ -21,7 +21,9 @@ class MT5ExecutionMonitor:
             raise ExecutionBlocked(f"MT5 order_calc_profit failed: {self.mt5.last_error()}")
         return abs(float(profit))
 
-    def risk_snapshot(self, symbol: str, now: datetime | None = None) -> AccountRiskSnapshot:
+    def risk_snapshot(
+        self, symbol: str, now: datetime | None = None, safety_repository=None
+    ) -> AccountRiskSnapshot:
         observed_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         account = self.mt5.account_info()
         tick = self.mt5.symbol_info_tick(symbol)
@@ -33,9 +35,12 @@ class MT5ExecutionMonitor:
         realized = sum(float(deal.profit) + float(deal.commission) + float(deal.swap) for deal in deals)
         positions = self.mt5.positions_get(symbol=symbol) or ()
         spread_points = (float(tick.ask) - float(tick.bid)) / float(info.point)
-        # An executor must persist the start-of-day equity before relying on this
-        # provisional baseline.  It is intentionally conservative for readiness.
-        daily_start_equity = float(account.equity) - realized
+        if safety_repository is not None:
+            daily_start_equity = safety_repository.get_or_record_daily_start_equity(
+                observed_at.date(), float(account.equity), observed_at
+            )
+        else:
+            daily_start_equity = float(account.equity) - realized
         return AccountRiskSnapshot(float(account.equity), daily_start_equity, realized, len(positions), spread_points)
 
     def reconcile_setup(self, setup_id: str, symbol: str) -> BrokerReconciliation:
@@ -46,3 +51,10 @@ class MT5ExecutionMonitor:
         position_tickets = tuple(int(position.ticket) for position in positions if getattr(position, "comment", "") == tag)
         order_tickets = tuple(int(order.ticket) for order in orders if getattr(order, "comment", "") == tag)
         return BrokerReconciliation(setup_id, position_tickets, order_tickets)
+
+    def reconcile_pending(self, symbol: str, safety_repository) -> list[BrokerReconciliation]:
+        """Read-only restart recovery: compare every RESERVED/SUBMITTED intent against MT5."""
+        return [
+            self.reconcile_setup(intent["setup_id"], symbol)
+            for intent in safety_repository.pending_intents()
+        ]
