@@ -140,7 +140,15 @@ def run_validator_worker(
             f"attempt {attempt}/{attempts} exited with code {result.returncode}"
             f"{_trailing_output(result.stdout, result.stderr)}"
         )
+        if _is_non_retryable_ipc_error(result.stdout, result.stderr):
+            break
     raise ValidatorReplayError("ALIF validator replay failed: " + "; ".join(messages))
+
+
+def _is_non_retryable_ipc_error(stdout: str | None, stderr: str | None) -> bool:
+    """Fail fast on deterministic MT5 IPC failures (e.g., sandboxed pipe block)."""
+    combined = f"{stdout or ''}\n{stderr or ''}"
+    return "IPC initialize failed" in combined or "(-10003," in combined
 
 
 def _trailing_output(stdout: str | bytes | None, stderr: str | bytes | None) -> str:

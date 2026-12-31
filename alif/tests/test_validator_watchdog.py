@@ -70,3 +70,23 @@ def test_run_lock_recovers_a_lock_owned_by_a_dead_process(tmp_path: Path) -> Non
         assert lock_path.exists()
 
     assert not lock_path.exists()
+
+
+def test_watchdog_fails_fast_on_mt5_ipc_error_without_retrying(monkeypatch) -> None:
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(1)
+        return subprocess.CompletedProcess(
+            ["python"],
+            1,
+            "",
+            'RuntimeError: Failed to initialize MT5: (-10003, "IPC initialize failed, Pipe server didn\'t answer in 60 sec")',
+        )
+
+    monkeypatch.setattr("app.validator_watchdog.subprocess.run", run)
+
+    with pytest.raises(ValidatorReplayError, match="IPC initialize failed"):
+        run_validator_worker(timeout_seconds=10, attempts=2)
+
+    assert len(calls) == 1
